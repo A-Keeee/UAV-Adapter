@@ -1,0 +1,53 @@
+Panels:
+- Class: rviz_common/Displays
+  Name: Displays
+Visualization Manager:
+  Class: ''
+  Displays:
+  - Class: rviz_default_plugins/Grid
+    Name: Grid
+    Enabled: true
+    Reference Frame: <Fixed Frame>
+    Cell Size: 1
+    Plane Cell Count: 20
+    Alpha: 0.35
+    Value: true
+  - Class: rviz_default_plugins/PointCloud2
+    Name: LiDAR point cloud
+    Enabled: true
+    Topic:
+      Value: /lidar/points
+      Reliability Policy: Best Effort
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Depth: 1
+    Position Transformer: XYZ
+    Color Transformer: AxisColor
+    Axis: Z
+    Autocompute Value Bounds: true
+    Style: Points
+    Size (Pixels): 4
+    Decay Time: 0
+    Use Fixed Frame: true
+    Value: true
+  Global Options:
+    Fixed Frame: lidar_link
+    Background Color: 24; 24; 28
+    Frame Rate: 30
+  Tools:
+  - Class: rviz_default_plugins/Interact
+  - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 14
+      Pitch: 0.70
+      Yaw: 0.80
+      Focal Point:
+        X: 0
+        Y: 0
+        Z: 0.5
+      Near Clip Distance: 0.01
+Window Geometry:
+  Width: 1150
+  Height: 760

@@ -1,0 +1,20 @@
+cmake_minimum_required(VERSION 3.16)
+project(lidar_pointcloud_adapter)
+
+find_package(ament_cmake REQUIRED)
+find_package(Eigen3 REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(rcl_interfaces REQUIRED)
+find_package(sensor_msgs REQUIRED)
+
+add_executable(pointcloud_adapter src/pointcloud_adapter.cpp)
+target_compile_features(pointcloud_adapter PRIVATE cxx_std_17)
+target_compile_options(pointcloud_adapter PRIVATE -Wall -Wextra -Wpedantic)
+target_include_directories(pointcloud_adapter PRIVATE include)
+target_link_libraries(pointcloud_adapter Eigen3::Eigen)
+ament_target_dependencies(pointcloud_adapter rclcpp rcl_interfaces sensor_msgs)
+
+install(TARGETS pointcloud_adapter DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/demo_cloud.py DESTINATION lib/${PROJECT_NAME} RENAME demo_cloud)
+install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
+ament_package()
