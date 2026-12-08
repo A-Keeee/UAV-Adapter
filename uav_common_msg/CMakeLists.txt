@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
+# Keep control and perception transport types in a package with no runtime nodes.
 project(uav_common_msg)
 
 # Default to C99

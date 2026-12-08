@@ -16,6 +16,7 @@ using namespace std::chrono_literals;
 using namespace px4_msgs::msg;
 
 
+// 独立的 PX4 Offboard 示例，与图像检测节点的推理解耦。
 class UavControl : public rclcpp::Node
 {
 	public:

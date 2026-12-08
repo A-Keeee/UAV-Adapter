@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.5)
+# Build the legacy vision node and link its OpenCV and ONNX Runtime inference stack.
 project(uav_vision_dectect)
 
 # Default to C99

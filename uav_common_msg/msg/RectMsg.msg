@@ -1,3 +1,4 @@
+# Rectangle in image pixels. The legacy detector uses width=-1 for no detection.
 std_msgs/Header header
 
 int32 x

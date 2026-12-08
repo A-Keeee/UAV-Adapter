@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Use the installed sensor launch configuration; this entry point does not start SITL.
 set -euo pipefail
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 set +u

@@ -16,6 +16,8 @@ using Input = traj_utils::msg::Bspline;
 using Goal = geometry_msgs::msg::PoseStamped;
 #endif
 
+// Adapt either native EGO message without refitting the curve. Wait for the
+// task/controller acknowledgement before completing the acceptance handshake.
 class Bridge : public rclcpp::Node {
  public:
   Bridge() : Node("ego_ganyu_bridge") {

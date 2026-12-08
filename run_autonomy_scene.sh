@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Prepare Gazebo and RGL resources for the scene process, not the task node.
 set -euo pipefail
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 px4_dir=${PX4_DIR:-"$HOME/PX4-Autopilot"}

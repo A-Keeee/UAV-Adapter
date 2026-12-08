@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Load the local ROS overlay before opening the manual acceptance queue.
 set -euo pipefail
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 set +u

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Build the task overlay without inheriting either EGO backend's environment.
 set -euo pipefail
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 set +u

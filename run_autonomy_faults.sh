@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Run fault trials separately from the nominal flight matrix.
 set -euo pipefail
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 set +u

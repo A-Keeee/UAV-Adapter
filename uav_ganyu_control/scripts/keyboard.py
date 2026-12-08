@@ -17,6 +17,7 @@ from rclpy.signals import SignalHandlerOptions
 from std_msgs.msg import Empty, String
 
 
+# Send operator intents to GanYu; PX4 control outputs belong to the controller.
 class Keyboard(Node):
     def __init__(self, use_gcs):
         super().__init__('ganyu_keyboard')

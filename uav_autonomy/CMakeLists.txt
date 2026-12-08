@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
+# Build the task node and offline map reader; EGO is integrated by ROS messages.
 project(uav_autonomy)
 set(CMAKE_CXX_STANDARD 17)
 find_package(ament_cmake REQUIRED)

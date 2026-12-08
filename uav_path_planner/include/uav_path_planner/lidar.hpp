@@ -17,6 +17,7 @@ WallAlignment alignKnownWalls(const Points &points,const World &world,const Vec3
 Points applyAlignment(const Points &points,const Vec3 &pivot,const WallAlignment &alignment);
 Plan planLocal(const World &world,const Vec3 &start,const Vec3 &goal,
                const std::array<double,3> &limits={1.0,.7,1.5},double margin=.2);
+// Time-limited voxel layer for returns not explained by the static scene.
 class LocalObstacles {
 public:
   LocalObstacles(double voxel_size=.3, double memory=.6, double margin=.15, size_t max_voxels=6000);

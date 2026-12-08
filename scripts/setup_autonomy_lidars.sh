@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Extend the shared RGL installation with the two extra scan patterns.
 set -euo pipefail
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 "$repo_dir/scripts/setup_mid360_sim.sh"

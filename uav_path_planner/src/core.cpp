@@ -116,6 +116,7 @@ double World::clearance(const Vec3 &p) const {
   for (const auto &box : boxes) result=std::min(result,(box.low-p).cwiseMax(p-box.high).cwiseMax(0).norm());
   return result;
 }
+// Search on the lattice; returned waypoints must still connect safely to the endpoints.
 Points World::astar(const Vec3 &start, const Vec3 &goal) const {
   if (!free(start) || !free(goal)) throw std::runtime_error("Waypoint inside inflated obstacle or outside map");
   const Eigen::Vector3i shape=((high-low)/resolution).array().floor().cast<int>()+1;
@@ -226,6 +227,7 @@ bool Spline::certified(const World &world, double start, double end) const {
   }
   return true;
 }
+// Turn the geometric route into a time-parameterized spline and certify it.
 Plan plan(const World &world, const Vec3 &start, const Vec3 &goal, const std::array<double,3> &limits) {
   for (double v:limits) if (!std::isfinite(v) || v<=0) throw std::runtime_error("Dynamic limits must be finite and positive");
   if ((goal-start).norm()<1e-5) throw std::runtime_error("Consecutive waypoints must differ");

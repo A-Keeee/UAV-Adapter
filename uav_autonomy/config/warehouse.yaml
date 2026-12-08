@@ -7,7 +7,7 @@ autonomy:
     sensor_origin_frame: ""
     # Fly above the 2.64 m low shelves, below the 6.53 m tall rack top.
     # The launch column at (0,0) was checked independently against collisions.
-    takeoff_height: 3.8
+    takeoff_height: 3.9
     flight_min_height: 3.6
     flight_max_height: 5.8
     max_velocity: 1.0

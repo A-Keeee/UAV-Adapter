@@ -8,6 +8,7 @@ namespace uav_autonomy {
 struct Sample {
   Vec p = Vec::Zero(), v = Vec::Zero(), a = Vec::Zero(), j = Vec::Zero();
 };
+// Evaluate the planner's own time parameterization and derivatives in ENU.
 class NativeTrajectory {
  public:
   using Message = uav_common_msg::msg::NativeTrajectory;

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Start the task controller against an existing autonomy scene.
 set -euo pipefail
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 set +u

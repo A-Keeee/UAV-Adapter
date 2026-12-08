@@ -8,6 +8,7 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
+# Start the visualization TF publisher and RViz together, without any flight node.
 def generate_launch_description():
     config = Path(get_package_share_directory('uav_sim_visualization')) / 'config/sensors.rviz'
     use_sim_time = LaunchConfiguration('use_sim_time')

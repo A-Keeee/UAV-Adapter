@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 namespace uav_path_planner {
+// Decode by field offsets and row stride, without guessing a lidar-specific layout.
 Points cloudXYZ(const sensor_msgs::msg::PointCloud2 &msg) {
   if (!msg.width || !msg.height || !msg.point_step || uint64_t(msg.row_step)<uint64_t(msg.width)*msg.point_step
       || msg.data.size()<uint64_t(msg.row_step)*msg.height || uint64_t(msg.width)*msg.height>200000)

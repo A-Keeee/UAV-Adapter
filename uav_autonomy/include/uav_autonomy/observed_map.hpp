@@ -38,6 +38,8 @@ struct ClearanceEvidence {
   Vec nearest_unknown = Vec::Constant(std::numeric_limits<double>::quiet_NaN());
   Vec nearest_obstacle = Vec::Constant(std::numeric_limits<double>::quiet_NaN());
 };
+// Preserve the distinction between observed free space and unmeasured space.
+// Search and braking callers choose their clearance policy explicitly.
 class ObservedMap {
  public:
   ObservedMap(bool rolling, Vec size, double resolution)

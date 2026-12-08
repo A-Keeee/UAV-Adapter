@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
+# The controller owns PX4 outputs; planner trajectory types come from uav_common_msg.
 project(uav_ganyu_control)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

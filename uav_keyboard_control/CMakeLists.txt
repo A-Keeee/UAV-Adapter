@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.5)
+# Build the legacy direct-to-PX4 keyboard node, separate from GanYu's keyboard client.
 project(uav_keyboard_control)
 
 # Default to C99

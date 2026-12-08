@@ -44,6 +44,7 @@ inline Eigen::Matrix3d skew(const Vec3 &v) {
 // Port of sz_indoor_transport, commit 214d185, custom/quadrotor_ganyu.h.
 // The translational / thrust-direction equations, including dFd, are retained.
 // ROS time and old-airframe polynomial calibration are outside this numerical core.
+// ROS-independent control math: state and reference in NED, body-rate output.
 class QuadrotorControllerGanYu {
 public:
   explicit QuadrotorControllerGanYu(Parameters parameters = {}) : params(parameters) {}
@@ -101,6 +102,7 @@ inline double normalizedThrust(double thrust, double motor_constant, double spee
 }
 
 // Seventh-order interpolation preserves p, v, a and jerk when a held key retargets.
+// Join a possibly moving reference to a stationary goal with a smooth segment.
 class SmoothReference {
 public:
   void reset(const Vec3 &p, double time) {

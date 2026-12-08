@@ -5,6 +5,7 @@
 #include <set>
 
 namespace uav_path_planner {
+// Test-driver input only; these obstacles are not part of the planner's static map.
 struct ScenarioObstacle {
   std::string name;
   size_t leg;

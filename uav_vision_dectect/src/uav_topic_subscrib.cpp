@@ -69,6 +69,7 @@ UavTopicSubscrib::UavTopicSubscrib() : Node("uav_vision_dectect")
     uav_detect_result_thread_ = std::thread(&UavTopicSubscrib::uav_detect_result_loop, this);
 }
 
+// 定时发布最新检测框；这里的时间戳是发布时间，不是图像采集时间。
 void UavTopicSubscrib::uav_detect_result_loop()
 {
     rclcpp::WallRate loop_rate(60);

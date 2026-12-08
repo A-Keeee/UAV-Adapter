@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
+# Build the reusable map/route library and the Walls-scene mission executables.
 project(uav_path_planner)
 find_package(ament_cmake REQUIRED)
 find_package(ament_index_cpp REQUIRED)

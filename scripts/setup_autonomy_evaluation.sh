@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Isolate the pinned scoring stack while keeping system ROS modules visible.
 set -euo pipefail
 prefix="$HOME/.cache/gazebo_autonomy/eval_venv"
 if [[ ! -x $prefix/bin/python ]]; then

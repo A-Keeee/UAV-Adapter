@@ -11,6 +11,7 @@ using Vec3 = Eigen::Vector3d;
 using Points = std::vector<Vec3>;
 struct Box { std::string name; Vec3 low, high; };
 
+// Box-based scene model for clearance and route queries in world coordinates.
 class World {
 public:
   World(std::vector<Box> boxes, Vec3 low, Vec3 high, double radius=.65, double resolution=.4);

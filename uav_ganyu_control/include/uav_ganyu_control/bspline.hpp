@@ -5,6 +5,7 @@
 namespace uav_ganyu_control {
 // Non-rational clamped B-spline with analytic velocity, acceleration and jerk.
 // Derivative control polygons also give conservative dynamic bounds.
+// Sample a time-parameterized position spline and its control derivatives.
 class BSplineReference {
 public:
   void set(int degree, const std::vector<double> &knots, const std::vector<Vec3> &points) {

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# The EGO trees contain overlapping ROS package names; build each in its own prefix.
 set -euo pipefail
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 backend=${1:-all}

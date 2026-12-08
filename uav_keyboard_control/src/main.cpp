@@ -28,6 +28,7 @@ char getKey()
     return ch;
 }
 
+// Legacy standalone demo: publishes PX4 Offboard inputs directly, unlike GanYu's client.
 class DroneKeyboardControl : public rclcpp::Node
 {
     public:

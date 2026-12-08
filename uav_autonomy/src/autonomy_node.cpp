@@ -30,6 +30,8 @@ using namespace std::chrono_literals;
 using namespace uav_autonomy;
 using Json = nlohmann::json;
 
+// Coordinate perception, task phases and trajectory admission in odom ENU.
+// The planner proposes a curve; GanYu owns the PX4 control outputs.
 class AutonomyNode : public rclcpp::Node {
  public:
   AutonomyNode() : Node("autonomy"), tf_(get_clock()), listener_(tf_) {
@@ -208,6 +210,7 @@ class AutonomyNode : public rclcpp::Node {
     control_feedback_sub_ = create_subscription<uav_common_msg::msg::TrajectoryFeedback>(
         "/autonomy/controller_feedback", 10,
         [this](uav_common_msg::msg::TrajectoryFeedback::ConstSharedPtr m) {
+          // Acknowledge the bridge only after GanYu accepts the matching reference.
           if (m->accepted && trajectory_ && m->trajectory_id == last_id_ && pending_native_ack_) {
             feedback(true, false, "controller_tracking", pending_native_ack_);
             pending_native_ack_ = 0;
@@ -373,6 +376,7 @@ class AutonomyNode : public rclcpp::Node {
       event("cloud_rejected", {{"reason", error_}});
     }
   }
+  // Fresh transport alone is insufficient: require a recent usable map update.
   bool dataReady(double t) const {
     const double sensor_timeout = std::max(.3, 3.5 * period_);
     const double map_timeout =
@@ -953,6 +957,7 @@ class AutonomyNode : public rclcpp::Node {
       chooseIndoorGoal();
     }
   }
+  // Keep task state and reference validity in the same simulation time domain.
   void tick() {
     const double t = now().seconds();
     if (last_tick_>0 && t<last_tick_-1e-6) {

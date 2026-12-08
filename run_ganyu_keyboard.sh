@@ -11,6 +11,7 @@ if [[ ${1:-} == --external-gcs ]]; then keyboard_args+=(--external-gcs); shift; 
 [[ -t 0 ]] || { echo "Run in an interactive terminal (keyboard input is required)." >&2; exit 1; }
 node_bin="$repo_dir/install/uav_ganyu_control/lib/uav_ganyu_control/ganyu_controller"
 [[ -x $node_bin ]] || { echo "Build uav_ganyu_control first; see uav_ganyu_control/README.md" >&2; exit 1; }
+# Share the controller lock with autonomous sessions to avoid two command writers.
 exec 8>"${XDG_RUNTIME_DIR:-/tmp}/gazebo_sim_ganyu_${UID}.lock"
 flock -n 8 || { echo "Another GanYu keyboard session is running." >&2; exit 1; }
 set +u

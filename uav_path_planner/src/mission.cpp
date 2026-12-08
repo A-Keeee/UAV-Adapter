@@ -49,6 +49,7 @@ Json planInfo(const Plan &p) {
 }
 }  // namespace
 
+// Sequence the Walls-scene route and hand complete splines to GanYu.
 class Mission : public rclcpp::Node {
 public:
   Mission() : Node("waypoint_mission") {
@@ -306,6 +307,7 @@ private:
     const double start=sim_time_+.5; msg.start_time.sec=static_cast<int32_t>(start);
     msg.start_time.nanosec=static_cast<uint32_t>((start-msg.start_time.sec)*1e9);
     msg.knots=spline.knots;
+    // Planned ENU points are relative to takeoff; GanYu consumes absolute PX4 NED.
     for (const auto &p:spline.points) {
       const Vec3 value=enu(p)+home_; for (int i=0;i<3;++i) msg.control_points.push_back(value[i]);
     }

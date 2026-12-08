@@ -29,6 +29,7 @@ using namespace std::chrono_literals;
 using namespace uav_ganyu_control;
 namespace px4 = px4_msgs::msg;
 
+// Lease each output for this user and ROS domain before creating publishers.
 struct ControllerLease {
   std::vector<int> descriptors;
   ~ControllerLease() { for (int fd : descriptors) ::close(fd); }
@@ -51,6 +52,7 @@ struct ControllerLease {
   }
 };
 
+// Arbitrate reference sources and run the PX4 body-rate/thrust control loop.
 class GanYuNode : public rclcpp::Node {
 public:
   GanYuNode() : Node("ganyu_controller") {
@@ -246,6 +248,7 @@ private:
         vehicle_.nav_state!=px4::VehicleStatus::NAVIGATION_STATE_OFFBOARD) return;
     const double stamp=m.header.stamp.sec+m.header.stamp.nanosec*1e-9;
     const double expiry=m.valid_until.sec+m.valid_until.nanosec*1e-9;
+    // Convert every translational derivative from odom ENU to controller NED.
     auto ned=[](const auto &v){return Vec3(v[1],v[0],-v[2]);};
     Reference ref{ned(m.position),ned(m.velocity),ned(m.acceleration),ned(m.jerk)};
     std::string error;

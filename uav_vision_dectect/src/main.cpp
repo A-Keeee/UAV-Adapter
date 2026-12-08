@@ -15,6 +15,7 @@ int main(int argc, char const *argv[])
 {
     rclcpp::init(argc, argv);
 
+    // 只启动图像检测节点；独立的 Offboard 控制示例不加入执行器。
     //图像检测节点
     auto uav_image_detector_node = std::make_shared<UavTopicSubscrib>();
 

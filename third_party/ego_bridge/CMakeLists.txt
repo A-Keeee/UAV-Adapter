@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
+# Build the local adapter against exactly one native EGO message interface.
 project(ego_ganyu_bridge)
 set(CMAKE_CXX_STANDARD 17)
 find_package(ament_cmake REQUIRED)
