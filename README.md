@@ -32,7 +32,7 @@ cd /home/ake/SJTU/Adapter/gazebo_sim
 
 ```bash
 # 终端 2
-./run_autonomy.sh --task explore --start
+./run_autonomy.sh --task explore --start --no-record
 ```
 
 ```bash
@@ -51,7 +51,7 @@ cd /home/ake/SJTU/Adapter/gazebo_sim
 
 ```bash
 # 终端 2
-./run_autonomy.sh --task forest --start
+./run_autonomy.sh --task forest --start --no-record
 ```
 
 ```bash
