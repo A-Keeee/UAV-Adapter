@@ -15,7 +15,7 @@ import time
 
 # Linux's default ephemeral UDP ports overlap DDS domains 102--214. Keep
 # fixture traffic separate from the live vehicle and outside that port range.
-os.environ['ROS_DOMAIN_ID'] = str(220+os.getpid()%8)
+os.environ['ROS_DOMAIN_ID'] = '218' if '--lio-patrol' in sys.argv else str(220+os.getpid()%8)
 os.environ['ROS_LOCALHOST_ONLY'] = '1'
 import rclpy
 from rclpy.node import Node
@@ -75,6 +75,13 @@ def main():
     state_status = node.create_publisher(String, '/autonomy/state_status', 10)
     native = node.create_publisher(NativeTrajectory,'/autonomy/native_trajectory',10)
     current = 1.; process = None; indoor_view='--indoor-viewing' in sys.argv[2:]; patrol_view='--patrol-viewing' in sys.argv[2:]; stalled='--planner-stall' in sys.argv[2:] or patrol_view; offset='--viewing-offset' in sys.argv[2:]; viewing = '--viewing-move' in sys.argv[2:] or offset or stalled or indoor_view; rear = '--rear' in sys.argv[2:]; gap = '--takeoff-gap' in sys.argv[2:]; indoor = '--indoor-route' in sys.argv[2:]; alignment = '--initial-alignment' in sys.argv[2:]; tail = '--tail-envelope' in sys.argv[2:]; replacement='--replacement-rejection' in sys.argv[2:]
+    lio_gap = '--lio-gap' in sys.argv[2:]
+    lio_patrol = '--lio-patrol' in sys.argv[2:]
+    if lio_patrol:
+        patrol_view = stalled = viewing = True
+        geometry = node.create_publisher(String, '/lio/status', 10)
+    if lio_gap or lio_patrol:
+        health = node.create_publisher(String, '/lio/health', 10)
     speed_reduction='--replacement-speed-reduction' in sys.argv[2:]
     replacement=replacement or speed_reduction
     height_view='--height-viewing' in sys.argv[2:]
@@ -101,6 +108,7 @@ def main():
                 '-p', 'auto_start:=true', '-p', 'cloud_topic:=/regression/points', '-p', 'takeoff_height:='+('1.84' if offset else '1.8'),
                 '-p', 'goal:=[0.0,80.0,1.8]', '-p', 'launch_clearance_radius:='+('9.0' if indoor or tail else '1.3'), '-p', 'launch_clearance_height:='+('2.1' if offset else ('8.0' if indoor or tail else '3.0')),
                 '-p', 'output_directory:='+folder]
+            if lio_gap or lio_patrol:command += ['-p','require_lio:=true']
             if patrol_view:command += ['-p','launch_clearance_radius:=4.0','-p','launch_clearance_height:=5.0']
             if tail or height_view:command += ['-p','execution_min_z:=1.5','-p','execution_max_z:=2.3']
             if replacement:command += ['-p','launch_clearance_radius:=9.0','-p','launch_clearance_height:=8.0','-p','max_velocity:='+('0.5' if speed_reduction else '0.18')]
@@ -113,6 +121,15 @@ def main():
                 msg = Clock(); msg.clock.sec = stamp_ns//1_000_000_000; msg.clock.nanosec = stamp_ns%1_000_000_000
                 clock.publish(msg)
                 armed = state['takeoff_at'] is not None and not arm_stall
+                if lio_patrol:
+                    if state['phase'] == 'TURN' and state.get('view_complete_at'):
+                        state.setdefault('first_turn', current)
+                    weak = 'first_turn' in state and current - state['first_turn'] < 7.
+                    geometry.publish(String(data=json.dumps(dict(stamp=current, reason='corrected',
+                                                                 observability=.0002 if weak else .1))))
+                if lio_gap or lio_patrol:
+                    interrupted = lio_gap and armed and .2 <= current-state['takeoff_at'] < 1.8
+                    health.publish(String(data=json.dumps(dict(sim_ns=stamp_ns, state='waiting' if interrupted else 'ready'))))
                 z = state['position'][2] if armed else 0.
                 if offset and armed:z+=.02
                 if takeoff_stall or arm_stall:z=0.
@@ -131,6 +148,8 @@ def main():
                     status.publish(String(data=json.dumps(dict(phase=('WAIT_ARM' if arm_stall and state['takeoff_at'] is not None else ('ACTIVE' if armed else 'IDLE')), ready=True,
                         armed=armed, landed=not armed, internal_reference_settled=settled, target_ned=[state['position'][1],state['position'][0],-state['position'][2] if armed else 0.]))))
                     points=([[.7,0.,0.]] if state.get('replacement_obstacle') else [[8*math.cos(a),8*math.sin(a),0.] for a in ([math.pi+(i-8)*.04 for i in range(17)] if rear else [i*math.pi/8 for i in range(16)])])
+                    if lio_patrol:
+                        points = [[8*math.cos(a),8*math.sin(a),0.] for a in [(i-8)*.04 for i in range(17)]]
                     if stopping_view and state['goal_at']:
                         # A fixed measured obstacle is outside base clearance
                         # but inside the forest stopping reserve. Convert its
@@ -275,6 +294,9 @@ def main():
                     if resumed:
                         assert math.dist(resumed[-1],patrol_points[0])<.01, 'Viewing waypoint replaced the original inspection target: '+repr(resumed[-1])
                         assert len(state['viewing_refs'])>20 and state['injected']==0, 'Patrol recovery did not exercise a complete independent viewing move'
+                        if lio_patrol:
+                            events=[json.loads(line)['event'] for line in (Path(folder)/'events.jsonl').read_text().splitlines()]
+                            assert 'seek_geometry' in events and 'lio_interrupted' not in events, events
                         print('Original inspection target survives viewing move, scan and native-planner restart: PASS');return
                 if offset and state['phase']=='FAILED_HOVER':
                     assert state.get('saw_supported_hold_only'),'Tracking-offset fixture did not retain a supported reference'
@@ -298,7 +320,10 @@ def main():
                         raise AssertionError('Reference stream stopped while awaiting the first planner trajectory')
                     if state['first_reference']<state['takeoff_at']+2:
                         raise AssertionError('External references took over before the takeoff reference settled')
-                    if (gap or alignment) and (state['brakes']==0 or state['resume_at'] is None or state['first_reference']<state['resume_at']+2):
+                    if lio_gap:
+                        events=[json.loads(line)['event'] for line in (Path(folder)/'events.jsonl').read_text().splitlines()]
+                        assert events.index('lio_interrupted') < events.index('lio_recovered'),events
+                    if (gap or alignment or lio_gap) and (state['brakes']==0 or state['resume_at'] is None or state['first_reference']<state['resume_at']+2):
                         raise AssertionError('Takeoff did not brake and await a fresh resumed reference')
                     expected = -math.pi/2 if rear else math.pi/2
                     if abs(math.remainder(state['yaw']-expected,2*math.pi))>.15:

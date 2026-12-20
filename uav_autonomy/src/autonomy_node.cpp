@@ -89,8 +89,10 @@ class AutonomyNode : public rclcpp::Node {
     alive_pub_ = create_publisher<std_msgs::msg::Empty>("/ganyu/keyboard_alive", 10);
     status_pub_ = create_publisher<std_msgs::msg::String>("/autonomy/status", 10);
     limit_pub_ = create_publisher<std_msgs::msg::Float64>("/autonomy/speed_limit", 10);
+    rclcpp::QoS cloud_qos = rclcpp::SensorDataQoS();
+    if (declare_parameter("reliable_cloud", false)) cloud_qos.reliable();
     cloud_sub_ = create_subscription<sensor_msgs::msg::PointCloud2>(
-        input_, rclcpp::SensorDataQoS(), [this](sensor_msgs::msg::PointCloud2::ConstSharedPtr m) {
+        input_, cloud_qos, [this](sensor_msgs::msg::PointCloud2::ConstSharedPtr m) {
           raw_pub_->publish(*m);
           double stamp = rclcpp::Time(m->header.stamp).seconds();
           if (last_input_stamp_ > 0 && stamp > last_input_stamp_ &&
@@ -135,6 +137,37 @@ class AutonomyNode : public rclcpp::Node {
           } catch (const std::exception &) {
           }
         });
+    require_lio_ = declare_parameter("require_lio", false);
+    if (require_lio_) {
+      geometry_sub_ = create_subscription<std_msgs::msg::String>(
+          "/lio/status", 10, [this](std_msgs::msg::String::ConstSharedPtr m) {
+            const auto j = Json::parse(m->data, nullptr, false);
+            if (!j.is_object() || !j.contains("stamp") || !j["stamp"].is_number()) return;
+            const double t = j["stamp"];
+            if (t <= geometry_stamp_ || t > now().seconds() + .1) return;
+            geometry_stamp_ = t;
+            if (j.value("observability", 1.) < .003) {
+              if (!weak_since_) weak_since_ = t;
+            } else {
+              weak_since_ = 0;
+            }
+            if (j.value("reason", "") == "partial_geometry") {
+              if (!partial_since_) partial_since_ = t;
+            } else {
+              partial_since_ = 0;
+            }
+          });
+      lio_sub_ = create_subscription<std_msgs::msg::String>(
+          "/lio/health", 10, [this](std_msgs::msg::String::ConstSharedPtr m) {
+            const auto j = Json::parse(m->data, nullptr, false);
+            if (!j.is_object() || !j.contains("sim_ns") || !j["sim_ns"].is_number_integer()) return;
+            double stamp = j["sim_ns"].get<int64_t>() * 1.e-9;
+            if (stamp <= lio_stamp_ || stamp > now().seconds() + .1) return;
+            lio_stamp_ = stamp;
+            lio_ready_ = j.value("state", "") == "ready";
+            if (j.value("state", "") == "failed") lio_failure_ = "lio_" + j.value("reason", "invalid");
+          });
+    }
     state_status_sub_ = create_subscription<std_msgs::msg::String>(
         "/autonomy/state_status", 10, [this](std_msgs::msg::String::ConstSharedPtr m) {
           try {
@@ -377,11 +410,14 @@ class AutonomyNode : public rclcpp::Node {
     }
   }
   // Fresh transport alone is insufficient: require a recent usable map update.
+  bool localized(double t) const {
+    return !require_lio_ || (lio_ready_ && lio_failure_.empty() && t - lio_stamp_ < .25);
+  }
   bool dataReady(double t) const {
     const double sensor_timeout = std::max(.3, 3.5 * period_);
     const double map_timeout =
         std::max(sensor_timeout, std::min(2.0, sensor_timeout + 2 * mapping_ms_ * .001));
-    return !clock_fault_latched_ && (error_.empty() || error_ == "waiting_for_sample_time_tf") && have_home_ &&
+    return localized(t) && !clock_fault_latched_ && (error_.empty() || error_ == "waiting_for_sample_time_tf") && have_home_ &&
            valid_clouds_ >= 3 && t - odom_stamp_ < .3 && last_points_ > 0 &&
            t - last_input_stamp_ < sensor_timeout && t - last_valid_cloud_ < map_timeout;
   }
@@ -618,7 +654,22 @@ class AutonomyNode : public rclcpp::Node {
     }
     beginTurn(p, mission_phase);
   }
+  // In a warehouse aisle a narrow scan may see only a rack
+  // parallel to travel. Seek a cross-plane, then hold that view for the
+  // remainder of this leg. Translation still requires the full measured
+  // stopping tube. No sensor model, waypoint changes or map prior.
+  double constrainedView(double nominal, double t) {
+    if (task_ != "explore" || !directional_view_) return nominal;
+    if (weak_since_ && t - weak_since_ > .4 && t - geometry_stamp_ < .25) {
+      if (!side_view_active_)
+        event("seek_geometry", {{"phase", phase_}, {"yaw", yaw_}, {"weak_since", weak_since_}});
+      side_view_active_ = true;
+      side_view_yaw_ = heading_ref_ + .18;
+    }
+    return side_view_active_ ? side_view_yaw_ : nominal;
+  }
   void beginTurn(const Vec &guide, const std::string &mission_phase) {
+    side_view_active_ = false;
     // A forest observation/recovery ends the previous native attempt. Its
     // wait-for-output interval must not include time spent moving/scanning.
     // Mission time, best-goal progress and observation retry limits stay intact.
@@ -703,6 +754,8 @@ class AutonomyNode : public rclcpp::Node {
   void beginObservation(double t) {
     phase_ = "OBSERVE";
     observe_start_ = t;
+    sweep_offset_ = 0;
+    sweep_leg_ = 0;
     observe_yaw_ = yaw_;
     observe_position_ = controllerGoal();
     observed_bearings_.setZero();
@@ -972,7 +1025,29 @@ class AutonomyNode : public rclcpp::Node {
     if (t <= last_tick_) return;
     const double control_dt = std::clamp(t - last_tick_, .0001, .03);
     last_tick_ = t;
-    processCloud(t);
+    if (!localized(t)) {
+      pending_.reset();
+      discard_mapping_result_ = mapping_.valid();
+      minimum_cloud_stamp_ = t;
+      valid_clouds_ = 0;
+      if (!lio_wait_) {
+        lio_wait_ = t;
+        if (lio_seen_) {
+          stop("lio_interrupted");
+          event("lio_interrupted", {{"phase",phase_}});
+        }
+      }
+      if (t - lio_wait_ > (lio_seen_ ? 3.0 : 10.0)) lio_failure_="lio_health_timeout";
+    } else {
+      if (lio_wait_ && lio_seen_) {
+        event("lio_recovered", {{"duration",t-lio_wait_},{"phase",phase_}});
+        last_goal_time_ = t - 4;
+        native_wait_since_ = 0;
+      }
+      lio_seen_=true;
+      lio_wait_=0;
+      processCloud(t);
+    }
     if (t - last_slow_ > .2) {
       last_slow_ = t;
       alive_pub_->publish(std_msgs::msg::Empty());
@@ -1037,6 +1112,10 @@ class AutonomyNode : public rclcpp::Node {
     if (phase_ == "FAILED_HOVER" || phase_ == "COMPLETE" ||
         phase_ == "COMPLETE_WITH_INCOMPLETE_MAP")
       return;
+    if (!lio_failure_.empty()) {
+      fail(lio_failure_);
+      return;
+    }
     if (controller_.value("phase", "") == "YIELDED") {
       fail("operator_left_offboard");
       return;
@@ -1206,6 +1285,8 @@ class AutonomyNode : public rclcpp::Node {
       hold.p = turn_position_;
       double dt = std::min(.03, t - last_reference_time_);
       last_reference_time_ = t;
+      if (std::abs(std::remainder(turn_yaw_ - heading_ref_, 2 * M_PI)) < .2)
+        turn_yaw_ = constrainedView(turn_yaw_, t);
       double rate = std::clamp(
           std::remainder(turn_yaw_ - heading_ref_, 2 * M_PI) / std::max(dt, .001), -.35, .35);
       heading_ref_ += rate * dt;
@@ -1222,15 +1303,30 @@ class AutonomyNode : public rclcpp::Node {
     if (phase_ == "OBSERVE") {
       Sample hold;
       hold.p = observe_position_;
-      const double turn = std::min(2 * M_PI, (t - observe_start_) * .25);
+      // If turning away leaves just a plane, sweep back through the last
+      // well-constrained view. Never infer free space in the skipped sector.
+      const bool weak = task_ == "forest" && partial_since_ > 0 &&
+                        t - geometry_stamp_ < .25 && t - partial_since_ > .25;
+      if (sweep_leg_ == 0 && weak && sweep_offset_ < M_PI) {
+        sweep_leg_ = 1;
+        event("observation_reversed", {{"angle", sweep_offset_}});
+      } else if (sweep_leg_ == 1 && ((weak && sweep_offset_ < -.1) || sweep_offset_ <= -M_PI)) {
+        sweep_leg_ = 2;
+        event("observation_returning", {{"angle", sweep_offset_}});
+      }
+      const double target = sweep_leg_ == 0 ? 2 * M_PI : sweep_leg_ == 1 ? -M_PI : 0.;
+      const double delta = std::clamp(target - sweep_offset_, -.25 * control_dt, .25 * control_dt);
+      sweep_offset_ += delta;
       if (last_id_ == 0) ++last_id_;
-      publishReference(hold, observe_yaw_ + turn, turn < 2 * M_PI ? .25 : 0, t);
-      if (turn >= 2 * M_PI && std::abs(std::remainder(yaw_ - observe_yaw_, 2 * M_PI)) < .15) {
+      publishReference(hold, observe_yaw_ + sweep_offset_, delta / control_dt, t);
+      if (sweep_leg_ != 1 && std::abs(sweep_offset_ - target) < 1.e-6 &&
+          std::abs(std::remainder(yaw_ - observe_yaw_, 2 * M_PI)) < .15) {
         double concentration = observed_bearing_count_
                                    ? observed_bearings_.head<2>().norm() / observed_bearing_count_
                                    : 0;
         // This only selects a useful viewing direction from actual returns.
         // It never estimates FOV or clears unobserved directions.
+        directional_view_ = concentration > .75;
         observation_bearing_ =
             concentration > .25 ? std::atan2(observed_bearings_.y(), observed_bearings_.x()) : 0;
         event("observation_completed", {{"return_direction_rad", observation_bearing_},
@@ -1285,7 +1381,10 @@ class AutonomyNode : public rclcpp::Node {
     if (!trajectory_ && !guard_stopped_ && phase_ != "OBS_MOVE") {
       Sample hold;
       hold.p = turn_position_;
-      publishReference(hold, heading_ref_, 0, t);
+      const double delta = std::clamp(std::remainder(constrainedView(heading_ref_, t) - heading_ref_, 2 * M_PI),
+                                      -.35 * control_dt, .35 * control_dt);
+      heading_ref_ += delta;
+      publishReference(hold, heading_ref_, delta / control_dt, t);
     }
     if (phase_ == "WAIT_PATROL_START") {
       if (velocity_.norm() < .08 && t - turn_at_ >= 2.5 &&
@@ -1396,7 +1495,10 @@ class AutonomyNode : public rclcpp::Node {
       s.v = r.v;
       s.a = r.a;
       s.j = r.j;
-      publishReference(s, heading_ref_, 0, t);
+      const double delta = std::clamp(std::remainder(constrainedView(heading_ref_, t) - heading_ref_, 2 * M_PI),
+                                      -.35 * control_dt, .35 * control_dt);
+      heading_ref_ += delta;
+      publishReference(s, heading_ref_, delta / control_dt, t);
       if (t - observation_move_start_ >= observation_move_duration_ &&
           (position_ - last_goal_).norm() < .15 && velocity_.norm() < .1) {
         stop("observation_viewpoint_reached");
@@ -1447,6 +1549,7 @@ class AutonomyNode : public rclcpp::Node {
       double desired = direction.head<2>().norm() > .01
                            ? std::atan2(direction.y(), direction.x()) - observation_bearing_
                            : heading_ref_;
+      desired = constrainedView(desired, t);
       double delta = std::clamp(std::remainder(desired - heading_ref_, 2 * M_PI), -.4 * control_dt,
                                 .4 * control_dt);
       heading_ref_ += delta;
@@ -1527,6 +1630,15 @@ class AutonomyNode : public rclcpp::Node {
   std::string input_frame_;
   std::string task_, input_, origin_frame_, output_, phase_ = "WAIT_DATA", reason_, error_,
                                                      explore_end_, resume_phase_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr geometry_sub_;
+  double geometry_stamp_ = 0, partial_since_ = 0, sweep_offset_ = 0;
+  int sweep_leg_ = 0;
+  double weak_since_ = 0, side_view_yaw_ = 0;
+  bool side_view_active_ = false, directional_view_ = false;
+  bool require_lio_ = false, lio_ready_ = false, lio_seen_ = false;
+  double lio_stamp_ = 0, lio_wait_ = 0;
+  std::string lio_failure_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr lio_sub_;
   bool auto_start_, have_home_ = false, guard_stopped_ = false, clock_fault_latched_ = false;
   double minimum_clearance_, uncertainty_margin_, radius_, speed_, takeoff_height_, flight_floor_, flight_ceiling_, execution_min_z_, execution_max_z_, launch_radius_, launch_height_, mission_timeout_,
       explore_timeout_;

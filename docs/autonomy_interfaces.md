@@ -2,9 +2,13 @@
 
 本说明对应当前源码的实际接口。任务入口见 [任务说明](../uav_autonomy/README.md)，验收范围见 [确认方案](autonomy_plan.md)。接口可用、任务完成和独立验收通过是三个不同状态。
 
+## 无 GPS 仿真定位
+
+场景端启动 [FAST-LIO2 与外部里程计桥](fast_lio2.md)，输入 `/lidar/points` 和 `/lio/imu`。原始 `/lio/odom` 的位置与姿态在本次启动的局部坐标系，速度在机体 FLU。经 `/px4_1/fmu/in/vehicle_visual_odometry` 融合后，PX4 状态桥提供唯一的导航里程计和动态 TF。GanYu 读取同一 EKF2 的 PX4 状态。任务按 `/lio/health` 门控，`/lio/status` 提供点云匹配诊断。外部导航点云不能替换场景的 LIO 传感器。
+
 ## 外部 PointCloud2
 
-通过 `./run_autonomy.sh --task forest --cloud-topic /my_lidar/points` 选择输入话题；仓库任务改为 `--task explore`。默认话题是 `/lidar/points`，订阅采用 ROS 2 `SensorDataQoS`。
+通过 `./run_autonomy.sh --task forest --cloud-topic /my_lidar/points` 选择输入话题；仓库任务改为 `--task explore`。默认话题是 `/lidar/points`，无 GPS 场景的默认话题和验收代理 `/anonymous/points` 使用 Reliable，其他自定义导航输入默认使用 ROS 2 `SensorDataQoS`。
 
 输入类型为 `sensor_msgs/msg/PointCloud2`，最低要求为：
 

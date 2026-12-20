@@ -119,6 +119,8 @@ def main():
             # decompressed byte before removing an original fragment.
             start('recording', ['ros2', 'bag', 'record', '--storage-preset-profile', 'resilient', '-o', str(folder/'bag'),
                 '--max-bag-size', '536870912',
+                '/lio/imu', '/lio/odom', '/lio/status', '/lio/health',
+                '/px4_1/fmu/in/vehicle_visual_odometry', '/px4_1/fmu/out/estimator_status_flags',
                 '/autonomy/raw_cloud', '/autonomy/cloud', '/autonomy/occupied',
                 '/autonomy/odom', '/autonomy/native_trajectory', '/autonomy/reference',
                 '/autonomy/trajectory_feedback', '/autonomy/controller_feedback',
@@ -129,7 +131,7 @@ def main():
             evaluation_python = Path.home()/'.cache/gazebo_autonomy/eval_venv/bin/python'
             if evaluation_python.exists() and scene_record is not None:
                 scene = scene_record
-                start('evaluation', [str(evaluation_python), str(ROOT/'scripts/autonomy_evaluator.py'),
+                start('evaluation', [str(evaluation_python), '-s', str(ROOT/'scripts/autonomy_evaluator.py'),
                     '--world', scene['world'], '--world-file', scene.get('world_file',str(ROOT/'assets/gazebo_world'/f'{scene["world"]}.sdf')),
                     '--vehicle', scene['model']+'_1', '--task', args.task, '--output', str(folder/'evaluation'),
                     '--contacts-manifest', str(Path(scene['scene_directory'])/'contacts.json'), '--mission-result', str(folder/'result.json')])
@@ -142,6 +144,10 @@ def main():
         command = ['ros2', 'run', 'uav_autonomy', 'autonomy_node', '--ros-args', '--params-file', str(task_config),
                    '-p', f'auto_start:={str(args.start).lower()}', '-p', 'cloud_topic:='+args.cloud_topic,
                    '-p', 'output_directory:='+str(folder)]
+        if scene_record and scene_record.get('localization') == 'fast_lio2':
+            command += ['-p', 'require_lio:=true']
+            if args.cloud_topic in ('/lidar/points', '/anonymous/points'):
+                command += ['-p', 'reliable_cloud:=true']
         if args.sensor_origin_frame:
             command += ['-p', 'sensor_origin_frame:='+args.sensor_origin_frame]
         if args.goal:

@@ -1,6 +1,10 @@
 # 手动启动全部验收
 
-## 当前状态：30/30完成
+## 当前无 GPS 验收
+
+使用 [FAST-LIO2 六组验收](fast_lio2.md)，从工作空间执行 `python3 scripts/run_lio_acceptance.py`。按最新尝试核对任务和录包、无 GPS 与 EV 融合证据，输出 `lio_summary.json`。下文 18 组及故障队列属于原验收流程。
+
+## 原定位方式历史状态（30/30）
 
 批次 `log/manual_acceptance/20261116_040954_1261551_scoring_lifecycle` 于2026-11-16完成验收：18组当前版本正常飞行、四类故障、17项接口、OS1实际稀疏回放及22份最新录包核验通过。本次文档复核重新执行发布审计，`complete=true`、`issues=[]`。
 
@@ -13,7 +17,7 @@
 在工作空间根目录打开终端：
 
 ```bash
-cd /home/ake/SJTU/适配终端/gazebo_sim
+cd /home/ake/SJTU/Adapter/gazebo_sim
 ./run_acceptance.sh
 ```
 

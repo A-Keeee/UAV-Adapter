@@ -21,6 +21,13 @@ NEW_EVALUATOR_SHA256 = '840910ab5df5217fb429cfe9309a9409c3519c96e7a86596ffed6c1b
 PHASES_SHA256 = '2e8fd743c296593c0f669d4f1eb0c59bc5716d78a62efdab9ba078f6cd334d18'
 
 
+# LIO changes runtime inputs as well as logging. Never apply the historical
+# scoring migration to this revision, even if the task thresholds match.
+LIO_EVALUATOR_SHA256 = '7195507b9b111a8c9cfeb9f810e2b7fc9e500b6e0940df9dabc07994a0de9bef'
+LIO_METRICS = 'scripts/lio_metrics.py'
+LIO_METRICS_SHA256 = 'd9b49a3b2af952b734d0c3a772e849c2edcb46dbe6c7bcb976a1ac1a0fb4fcf4'
+
+
 def delivered_scoring_hashes():
     """Read the actual delivered scoring code, including its new dependency."""
     result = {}
@@ -28,16 +35,24 @@ def delivered_scoring_hashes():
         path = ROOT/name
         if path.is_file():
             result[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    if result.get(EVALUATOR) == LIO_EVALUATOR_SHA256 and (ROOT/LIO_METRICS).is_file():
+        result[LIO_METRICS] = hashlib.sha256((ROOT/LIO_METRICS).read_bytes()).hexdigest()
     return result
 
 
 def migration_definition():
+    delivered = delivered_scoring_hashes()
+    if delivered.get(EVALUATOR) == LIO_EVALUATOR_SHA256:
+        return dict(migration_id='fast_lio2_exact_only',
+            qualification_tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            delivered_scoring_files_sha256=delivered,
+            scope='Exact runtime match required. No migration from GPS scoring.')
     return dict(migration_id=MIGRATION_ID,
         qualification_tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         original_evaluator_sha256=OLD_EVALUATOR_SHA256,
         delivered_evaluator_sha256=NEW_EVALUATOR_SHA256,
         delivered_phase_helper_sha256=PHASES_SHA256,
-        delivered_scoring_files_sha256=delivered_scoring_hashes(),
+        delivered_scoring_files_sha256=delivered,
         scope='Only the reviewed evaluator and its phase helper; all other runtime sources must match exactly.')
 
 
@@ -62,6 +77,16 @@ def runtime_source_qualification(recorded, current=None):
            any(c not in '0123456789abcdef' for c in value)
            for values in (recorded, current) for value in values.values()):
         evidence['reason'] = 'Runtime source hashes are malformed.'
+        return evidence
+    if evidence['migration_id'] == 'fast_lio2_exact_only':
+        pinned = {EVALUATOR: LIO_EVALUATOR_SHA256, PHASES: PHASES_SHA256, LIO_METRICS: LIO_METRICS_SHA256}
+        differences = sorted(name for name in required if recorded[name] != current[name])
+        evidence['changed_recorded_runtime_sources'] = differences
+        if (evidence['delivered_scoring_files_sha256'] != pinned or differences or
+                current[EVALUATOR] != LIO_EVALUATOR_SHA256 or current[LIO_METRICS] != LIO_METRICS_SHA256):
+            evidence['reason'] = 'LIO requires the pinned scoring files and matching runtime sources.'
+            return evidence
+        evidence.update(compatible=True, mode='exact_runtime_match', recorded_evaluator_sha256=recorded[EVALUATOR])
         return evidence
     expected_scoring = {EVALUATOR: NEW_EVALUATOR_SHA256, PHASES: PHASES_SHA256}
     if evidence['delivered_scoring_files_sha256'] != expected_scoring or current[EVALUATOR] != NEW_EVALUATOR_SHA256:

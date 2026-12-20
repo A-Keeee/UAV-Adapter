@@ -40,6 +40,9 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/reference_liveness_check.py $<TARGET_FILE:autonomy_node>)
   add_test(NAME reference_liveness_rear_check COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/reference_liveness_check.py $<TARGET_FILE:autonomy_node> --rear)
+  add_test(NAME reference_lio_recovery_check COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/reference_liveness_check.py $<TARGET_FILE:autonomy_node> --lio-gap)
+  set_tests_properties(reference_lio_recovery_check PROPERTIES TIMEOUT 45)
   add_test(NAME reference_takeoff_gap_check COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/reference_liveness_check.py $<TARGET_FILE:autonomy_node> --takeoff-gap)
   add_test(NAME reference_viewing_move_check COMMAND ${Python3_EXECUTABLE}

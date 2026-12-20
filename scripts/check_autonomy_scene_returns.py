@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Unarmed, scoring-only check that RGL rays hit the scene's physics surfaces."""
 import argparse
+import site
+# Keep Gazebo's system protobuf ahead of optional user mesh loaders (pycollada).
+site.addsitedir(site.getusersitepackages())
 import json
 from pathlib import Path
 import threading

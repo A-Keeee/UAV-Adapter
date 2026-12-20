@@ -69,14 +69,14 @@ def main():
                         time.sleep(.25)
                     if not ready: raise RuntimeError('scene_readiness_failed')
                     evaluation_python = Path.home()/'.cache/gazebo_autonomy/eval_venv/bin/python'
-                    checker = start('scene_returns', [str(evaluation_python), str(ROOT/'scripts/check_autonomy_scene_returns.py'),
+                    checker = start('scene_returns', [str(evaluation_python), '-s', str(ROOT/'scripts/check_autonomy_scene_returns.py'),
                         '--world-file', str(ROOT/'assets/gazebo_world'/('warehouse.sdf' if task=='explore' else 'forest_long.sdf')),
                         '--lidar', lidar, '--output', str(folder/'scene_returns.json'), '--timeout', '20'])
                     if checker.wait(timeout=40) != 0: raise RuntimeError('physics_surface_echo_check_failed')
                     if args.scene_only:
                         reason='unarmed_scene_check_only'; success=True
                     else:
-                        proxy = start('anonymous_cloud', ['bash', '-c', 'source /opt/ros/humble/setup.bash && source "$1/install/setup.bash" && exec ros2 run uav_autonomy cloud_proxy --output /anonymous/points --frame unregistered_input "${@:2}"',
+                        proxy = start('anonymous_cloud', ['bash', '-c', 'source /opt/ros/humble/setup.bash && source "$1/install/setup.bash" && exec ros2 run uav_autonomy cloud_proxy --reliable --output /anonymous/points --frame unregistered_input "${@:2}"',
                             'matrix_proxy', str(ROOT),*owner])
                         session = start('mission', [str(ROOT/'run_autonomy.sh'), '--task', task, '--start', '--cloud-topic', '/anonymous/points', '--output', str(folder/'mission'),
                             '--wall-timeout',str(args.wall_timeout),'--exit-on-failure',*owner])

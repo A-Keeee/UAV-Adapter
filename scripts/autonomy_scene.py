@@ -74,7 +74,7 @@ def main():
     if latest.is_symlink(): latest.unlink()
     latest.symlink_to(folder)
     ray_surfaces = ROOT/'assets/vendor/RGL_COLLISION_SURFACES.json'
-    (folder/'vehicle.json').write_text(json.dumps(dict(mass=mass, sensor_frame=args.lidar+'_link', sensor_translation=pose, world=args.world, model=vehicle, spawn_pose=list(initial_pose), owner_pid=os.getpid(), owner_start_time=psutil.Process().create_time(), world_file=str(world.resolve()), world_sha256=hashlib.sha256(world.read_bytes()).hexdigest(), collision_ray_surfaces_sha256=hashlib.sha256(ray_surfaces.read_bytes()).hexdigest() if ray_surfaces.exists() else None), indent=2)+'\n')
+    (folder/'vehicle.json').write_text(json.dumps(dict(localization='fast_lio2', mass=mass, sensor_frame=args.lidar+'_link', sensor_translation=pose, world=args.world, model=vehicle, spawn_pose=list(initial_pose), owner_pid=os.getpid(), owner_start_time=psutil.Process().create_time(), world_file=str(world.resolve()), world_sha256=hashlib.sha256(world.read_bytes()).hexdigest(), collision_ray_surfaces_sha256=hashlib.sha256(ray_surfaces.read_bytes()).hexdigest() if ray_surfaces.exists() else None), indent=2)+'\n')
     # Expand the unchanged airframe and add contact sensors to its existing
     # collision shapes. Sensors add no mass, geometry or controller authority.
     expanded = subprocess.run(['gz', 'sdf', '-p', str(ROOT/'assets/gazebo_models'/vehicle/'model.sdf')],
@@ -82,6 +82,9 @@ def main():
     model_tree = ET.fromstring(expanded.stdout)
     contact_topics = []
     for link in model_tree.find('model').findall('link'):
+        for sensor in list(link.findall('sensor')):
+            if sensor.get('type') == 'navsat':
+                link.remove(sensor)
         for index, collision in enumerate(link.findall('collision')):
             topic = f'/evaluation/contact/{link.attrib["name"]}/{index}'
             sensor = ET.SubElement(link, 'sensor', name=f'evaluation_contact_{index}', type='contact')
@@ -97,6 +100,11 @@ def main():
     (folder/'source.sha256').write_text(hashlib.sha256(world.read_bytes()).hexdigest()+'  '+str(world)+'\n')
     bridges = [dict(ros_topic_name='/clock', gz_topic_name=f'/world/{args.world}/clock', ros_type_name='rosgraph_msgs/msg/Clock', gz_type_name='gz.msgs.Clock', direction='GZ_TO_ROS'),
                dict(ros_topic_name='/lidar/points', gz_topic_name='/'+args.lidar+'/points', ros_type_name='sensor_msgs/msg/PointCloud2', gz_type_name='gz.msgs.PointCloudPacked', direction='GZ_TO_ROS')]
+    if model_tree.findall(".//sensor[@type='navsat']"):
+        raise RuntimeError('NavSat still present in generated airframe')
+    bridges.append(dict(ros_topic_name='/lio/imu',
+        gz_topic_name=f'/world/{args.world}/model/{vehicle}_1/link/base_link/sensor/imu_sensor/imu',
+        ros_type_name='sensor_msgs/msg/Imu', gz_type_name='gz.msgs.IMU', direction='GZ_TO_ROS'))
     (folder/'bridge.yaml').write_text(yaml.safe_dump(bridges))
     processes = []
     files = []
@@ -117,10 +125,21 @@ def main():
         if not args.headless: start('gui', ['gz', 'sim', '-g'])
         env = os.environ.copy()
         env.update(PX4_GZ_STANDALONE='1', PX4_GZ_WORLD=args.world, PX4_SYS_AUTOSTART='4002',
-                   PX4_SIM_MODEL='gz_'+vehicle, PX4_GZ_MODEL_POSE=','.join(map(str, initial_pose)), PX4_PARAM_EKF2_HGT_REF='1',
-                   PX4_PARAM_EKF2_MAG_TYPE='1', PX4_GZ_MODELS=str(folder/'models'))
+                   PX4_SIM_MODEL='gz_'+vehicle, PX4_GZ_MODEL_POSE=','.join(map(str, initial_pose)), PX4_PARAM_EKF2_HGT_REF='3',
+                   PX4_PARAM_EKF2_GPS_CTRL='0', PX4_PARAM_EKF2_BARO_CTRL='0',
+                   PX4_PARAM_EKF2_EV_CTRL='15', PX4_PARAM_EKF2_EV_QMIN='1',
+                   PX4_PARAM_EKF2_EVP_NOISE='0.05', PX4_PARAM_EKF2_EVA_NOISE='0.05',
+                   PX4_PARAM_SDLOG_MODE='1',
+                   PX4_PARAM_EKF2_MAG_TYPE='5', PX4_GZ_MODELS=str(folder/'models'))
+        (folder/'px4_parameters.json').write_text(json.dumps(
+            {k[10:]:v for k,v in env.items() if k.startswith('PX4_PARAM_')},indent=2))
         start('px4', [str(px4/'build/px4_sitl_default/bin/px4'), '-d', '-i', '1', '-w', str(folder/'px4'), str(px4/'build/px4_sitl_default/etc')], env)
         start('bridge', ['ros2', 'run', 'ros_gz_bridge', 'parameter_bridge', '--ros-args', '-p', 'config_file:='+str(folder/'bridge.yaml')])
+        sim_args = ['--ros-args','-p','use_sim_time:=true']
+        start('fast_lio', [str(ROOT/'install/uav_lio/lib/uav_lio/fast_lio_node'), *sim_args,
+               '--params-file',str(ROOT/'uav_lio/config'/(args.lidar+'.yaml')),
+               '-p','translation:='+json.dumps([float(x) for x in pose])])
+        start('external', ['/usr/bin/python3',str(ROOT/'uav_lio/scripts/external_odometry.py'), *sim_args])
         start('state', ['ros2', 'run', 'uav_autonomy', 'px4_state_bridge', '--ros-args', '-p', 'use_sim_time:=true'])
         start('sensor_tf', ['ros2', 'run', 'tf2_ros', 'static_transform_publisher', '--x', str(pose[0]), '--y', str(pose[1]), '--z', str(pose[2]), '--frame-id', 'base_link', '--child-frame-id', args.lidar+'_link'])
         print(f'Unarmed {args.world}, {args.lidar}; logs: {folder}', flush=True)
@@ -128,15 +147,23 @@ def main():
         import rclpy
         from sensor_msgs.msg import PointCloud2
         from nav_msgs.msg import Odometry
+        from std_msgs.msg import String
         from rclpy.qos import qos_profile_sensor_data
         rclpy.init(); node = rclpy.create_node('autonomy_scene_check')
-        counts = {'cloud': 0, 'odom': 0}
+        counts = {'cloud': 0, 'odom': 0, 'lio': 0}
+        def health(m):
+            info = json.loads(m.data)
+            counts['health'] = info
+            counts['lio'] = counts['lio']+1 if info['state']=='ready' else 0
+            if info['state']=='failed': raise RuntimeError(m.data)
+        node.create_subscription(String, '/lio/health', health,10)
         def cloud(m):
+            counts['fields'] = [f.name for f in m.fields]
             if m.width*m.height and {f.name for f in m.fields} >= {'x', 'y', 'z'}: counts['cloud'] += 1
         node.create_subscription(PointCloud2, '/lidar/points', cloud, qos_profile_sensor_data)
         node.create_subscription(Odometry, '/autonomy/odom', lambda m: counts.update(odom=counts['odom']+1), 10)
         deadline = time.monotonic()+args.timeout
-        while time.monotonic() < deadline and (counts['cloud'] < 3 or counts['odom'] < 10):
+        while time.monotonic() < deadline and (counts['cloud'] < 3 or counts['odom'] < 10 or counts['lio'] < 15):
             if not owner_alive(args.owner_pid,args.owner_start_time):
                 raise RuntimeError('Owning batch exited during scene startup')
             rclpy.spin_once(node, timeout_sec=.1)
@@ -144,7 +171,7 @@ def main():
             if dead: raise RuntimeError('Processes exited: '+', '.join(dead))
         (folder/'readiness.json').write_text(json.dumps(counts, indent=2)+'\n')
         node.destroy_node(); rclpy.shutdown()
-        if counts['cloud'] < 3 or counts['odom'] < 10:
+        if counts['cloud'] < 3 or counts['odom'] < 10 or counts['lio'] < 15:
             raise RuntimeError('Readiness timeout: '+str(counts))
         print('PointCloud2 and sample-time PX4 odometry verified; vehicle remains unarmed.', flush=True)
         if not args.check:

@@ -1,0 +1,4 @@
+fast_lio_node:
+  ros__parameters:
+    leaf: 0.10
+    budget: 3600

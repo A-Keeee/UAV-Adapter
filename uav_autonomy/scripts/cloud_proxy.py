@@ -27,8 +27,9 @@ class Proxy(Node):
         self.buffer = Buffer(); self.listener = TransformListener(self.buffer, self)
         self.pending = None
         self.create_timer(.02, self.retry_pending)
-        self.publisher = self.create_publisher(PointCloud2, args.output, qos_profile_sensor_data)
-        self.create_subscription(PointCloud2, args.input, self.receive, qos_profile_sensor_data)
+        qos = 5 if args.reliable else qos_profile_sensor_data
+        self.publisher = self.create_publisher(PointCloud2, args.output, qos)
+        self.create_subscription(PointCloud2, args.input, self.receive, qos)
         if args.owner_pid:
             self.create_timer(.5,self.check_owner)
 
@@ -125,6 +126,7 @@ def main():
     p.add_argument('--drop-after', type=float, help='Stop publishing after this many sensor seconds.')
     p.add_argument('--pause-at', type=float, help='Begin a recoverable interruption after this many sensor seconds.')
     p.add_argument('--pause-for', type=float, default=3)
+    p.add_argument('--reliable', action='store_true', help='Reliable bridge for simulated large clouds')
     p.add_argument('--owner-pid', type=int, default=0)
     p.add_argument('--owner-start-time', type=float, default=0)
     from rclpy.utilities import remove_ros_args

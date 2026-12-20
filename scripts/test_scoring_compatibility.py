@@ -23,8 +23,19 @@ def run():
     old[compatibility.EVALUATOR] = compatibility.OLD_EVALUATOR_SHA256
     delivered = {compatibility.EVALUATOR: compatibility.NEW_EVALUATOR_SHA256,
                  compatibility.PHASES: compatibility.PHASES_SHA256}
-    assert compatibility.delivered_scoring_hashes() == delivered
-    assert compatibility.runtime_sources_compatible(runtime_source_hashes())
+    lio = {compatibility.EVALUATOR: compatibility.LIO_EVALUATOR_SHA256,
+           compatibility.PHASES: compatibility.PHASES_SHA256,
+           compatibility.LIO_METRICS: compatibility.LIO_METRICS_SHA256}
+    assert compatibility.delivered_scoring_hashes() == lio
+    actual = runtime_source_hashes()
+    assert compatibility.runtime_sources_compatible(actual)
+    for name in (compatibility.EVALUATOR, compatibility.LIO_METRICS, 'scripts/autonomy_scene.py'):
+        assert not compatibility.runtime_sources_compatible(dict(actual, **{name:'f'*64}))
+    assert not compatibility.runtime_sources_compatible(dict(actual, **{compatibility.EVALUATOR: compatibility.NEW_EVALUATOR_SHA256}))
+    for name in lio:
+        with patch.object(compatibility, 'delivered_scoring_hashes', return_value=dict(lio, **{name:'f'*64})):
+            assert not compatibility.runtime_sources_compatible(actual)
+    checks.append('lio_requires_exact_runtime_no_gps_migration')
     checks.append('actual_delivered_scoring_files_match_the_fixed_reviewed_hashes')
     with patch.object(compatibility, 'delivered_scoring_hashes', return_value=delivered):
         proof = compatibility.runtime_source_qualification(old, current)

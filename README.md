@@ -1,58 +1,236 @@
 # Gazebo 单机无人机仿真与控制验证平台
 
-本工作空间基于 **ROS 2 Humble＋Gazebo Harmonic＋PX4 SITL定位＋GanYu控制器**，支持两类未知环境任务：
+本项目在 ROS 2 Humble、Gazebo Harmonic 和 PX4 SITL 中模拟无人机在未知环境中的自主飞行。**仓库和树林任务从冷启动到降落全程禁用 GPS**。FAST-LIO2 根据激光雷达和 IMU 估计运动，PX4 EKF2 融合后为建图、规划和 GanYu 控制器提供统一的本地状态。
 
-- **仓库探索与巡飞**：OctoMap＋三维Frontier＋EGO-Swarm，从空白地图探索，保存地图，完成至少四点巡飞、返航与降落。
-- **树林A→B穿越**：EGO-Planner-v2原生滚动局部地图＋MINCO，实时避障完成80 m目标航程，悬停确认并降落，不建立全局地图。
+[快速启动](#quick-start) · [首次构建](#setup) · [定位与排查](#localization) · [六组验收](#acceptance) · [键盘与 A* 演示](#legacy)
 
-三种仿真雷达为 **MID-360、前向Livox Avia、Ouster OS1-64**。外部PointCloud2无需登记型号或填写FOV、盲区、线数、量程；须提供正确XYZ、采样时间、TF与测量原点。
+| 任务 | 场景 / 任务参数 | 飞行流程 | 规划与地图 |
+|---|---|---|---|
+| 仓库建图和巡飞 | `warehouse` / `explore` | 从空白地图探索，保存地图，巡检至少 4 个点，返航降落 | OctoMap、三维前沿探索、EGO-Swarm |
+| 树林自主穿越 | `forest_long` / `forest` | 避障飞向 80 m 外的目标，悬停确认后就地降落 | EGO-Planner-v2、MINCO、滚动局部地图 |
 
-## 当前验收结果
+两项任务都支持 **Livox MID-360、前向 Livox Avia 和旋转式 64 线 Ouster OS1-64**。仓库建图和巡飞共用同一会话的定位原点。当前验证范围限于仿真，不含飞行中切换 GPS、跨重启地图重定位或实机飞行。
 
-**2026-12-05运行验收完成，30/30通过。** 本次已重新运行独立发布审计，`complete=true`、`issues=[]`。
+<a id="quick-start"></a>
 
-- 18/18组正常飞行通过当前交付版本核验，4/4类物理故障响应通过，22/22份最新录包核验通过。
-- 软件回归：任务17项、GanYu6项、索引1项；点云接口17/17，实际OS1 64→16通道回放1/1通过。
-- 正常飞行零障碍碰撞；最小实测间距约1.215 m，最大单次跟踪RMSE 0.0823 m，最大航点误差0.213 m。
-- 仓库保存地图覆盖率98.05%～99.82%；树林观测与原生环形缓存容量固定。
+## 快速启动
 
-三组条件是固定场景下的 **0°／+45°／−45°初始航向**，不代表三个地图种子。本轮使用PX4仿真定位，不含真实硬件、无GPS定位或跨重启重定位；ODIN1不纳入。
-
-当前验收批次为 `log/manual_acceptance/20261116_040954_1261551_scoring_lifecycle`。查看 [六种组合结果与逐次证据](log/manual_acceptance/20261116_040954_1261551_scoring_lifecycle/results/README.md)、[机器核验](log/manual_acceptance/20261116_040954_1261551_scoring_lifecycle/audit.json) 和 [本次独立复核](log/release_review_20261116/audit.json)。详细使用方式见 [未知环境任务README](uav_autonomy/README.md)，消息及坐标规则见 [接口说明](docs/autonomy_interfaces.md)，开发过程见 [实施记录](docs/autonomy_implementation.md)。
-
-## 未知环境任务快速启动
-
-所有命令在工作空间根目录执行。先在终端1启动一种场景：
+已完成构建时，选择下面一组命令即可。第一次使用请先完成[环境准备与构建](#setup)。各终端使用相同的 `ROS_DOMAIN_ID`，并进入工作空间根目录。
 
 ```bash
+cd /home/ake/SJTU/Adapter/gazebo_sim
+```
+
+**先运行终端 1**，等到输出 `verified; vehicle remains unarmed.`，保持场景运行，再执行终端 2。`--start` 会自动起飞、执行任务和降落。去掉它可以只查看感知与预览，不解锁。
+
+### 仓库建图和巡飞
+
+```bash
+# 终端 1
 ./run_autonomy_scene.sh --world warehouse --lidar mid360
 ```
 
-默认自动执行任务会录制 ROS bag，退出时压缩并校验。日常调试可加 `--no-record` 关闭录包，例如 `./run_autonomy.sh --task forest --start --no-record`；仍保留文字日志、配置、任务结果及评估输出。需要回放数据时加 `--record`（默认开启）。关闭录包的运行不具备录包回放验收证据。
-
-等待 `verified; vehicle remains unarmed.`，保持场景运行，在终端2启动仓库任务：
-
 ```bash
+# 终端 2
 ./run_autonomy.sh --task explore --start
 ```
 
-树林任务将终端1改为 `./run_autonomy_scene.sh --world forest_long --lidar avia`，终端2改为 `./run_autonomy.sh --task forest --start`。场景端 `--lidar`可选 `mid360`、`avia`、`os1_64`；每轮使用新的场景会话，避免同时运行多套控制器。地图巡飞入口为 `./run_map_patrol.sh`，外部点云接入见 [任务README](uav_autonomy/README.md#4-未登记雷达接入)。
+```bash
+# 终端 3
+./view_autonomy.sh
+```
 
-场景和任务启动后，在第三个终端运行 `./view_autonomy.sh`，打开点云、障碍地图、EGO规划曲线、实际轨迹及速度／阶段显示。该入口只读，不参与控制。详见 [RViz说明](uav_autonomy/README.md#rviz可视化)。
+自动流程会自行选点并巡飞。若要提前结束探索，另开终端运行 `./run_map_patrol.sh`，也可通过 `--points /绝对路径/points.json` 指定至少 4 个局部 ENU 坐标点。任务会检查高度、间距、净空和可达性，详见[巡飞接口](docs/autonomy_interfaces.md)。
 
-调速修改 [warehouse.yaml](uav_autonomy/config/warehouse.yaml) 或 [forest.yaml](uav_autonomy/config/forest.yaml) 的 `max_velocity`，例如0.3 m/s；新任务会话生效，无需重新编译。默认0.5 m/s，实际速度可因避障和观测而降低，具体见 [速度说明](uav_autonomy/README.md#调整飞行速度)。
+### 树林自主穿越
 
-`./run_acceptance.sh status`查看当前完成结果；默认入口在本批完成后不会重复起飞。需要独立完整重跑时使用 `./run_acceptance.sh --fresh`。构建、续跑和磁盘要求见 [手动验收指南](docs/manual_acceptance.md)。
+```bash
+# 终端 1
+./run_autonomy_scene.sh --world forest_long --lidar avia
+```
 
-## 原有键盘与A*演示
+```bash
+# 终端 2
+./run_autonomy.sh --task forest --start
+```
 
-原键盘、相机图像、MID-360点云显示和 **给定路点→三维A*避障→七次B样条→GanYu跟踪→降落**入口继续保留。旧A*演示使用Walls静态碰撞地图；`--mid360`启用实时点云动态避障和短时局部障碍物。新EGO任务使用各自原始轨迹，不重新拟合为七次曲线。
+```bash
+# 终端 3
+./view_autonomy.sh
+```
 
-## 航点规划与避障演示
+默认目标为局部坐标 `[80, 0, 1.8]` m。可在任务命令中追加 `--goal 60 2 1.8` 自定义目标。修改目标后，结果应与默认 80 m 验收分开记录。
+
+### 雷达、显示与退出
+
+- **切换雷达**只需在终端 1 将 `--lidar` 改为 `mid360`、`avia` 或 `os1_64`。每次换任务或雷达都重新启动场景。加 `--headless` 可关闭 Gazebo 图形界面。
+- **查看飞行**可在终端 3 运行 `./view_autonomy.sh`。RViz 显示点云、已测障碍、规划曲线、控制参考、实际轨迹及任务阶段。关闭窗口不会停止任务。见 [RViz 图层说明](uav_autonomy/README.md#rviz可视化)。
+- **调速**可修改 [warehouse.yaml](uav_autonomy/config/warehouse.yaml) 或 [forest.yaml](uav_autonomy/config/forest.yaml) 的 `max_velocity`。两者当前上限均为 1.0 m/s，新任务读取配置，无需重新编译。观测、避障和制动会降低实际速度。
+- **录包**在 `--start` 时默认开启。日常调试可在终端 2 追加 `--no-record`，仍保留任务日志和已启用的独立评分，但缺少正式验收所需的回放证据。
+- **正常退出**时，等终端 2 输出 `Mission landed.`，再等评分、录包压缩和校验完成并打印 `Logs retained:`。最后在终端 1 按 `Ctrl+C` 关闭场景。中断任务会请求制动，不能将中断当作自动降落。
+
+<a id="setup"></a>
+
+## 环境准备与构建
+
+需要已构建的 PX4 SITL、MicroXRCEAgent、ROS 2 Humble、Gazebo Harmonic、ROS/Gazebo 桥、Eigen3、PCL，以及支持 RGL 的 NVIDIA RTX 显卡和驱动。PX4 默认位于 `~/PX4-Autopilot`，可通过 `PX4_DIR` 指定。首次准备雷达扫描模式和独立评分环境需要网络。
+
+```bash
+cd /home/ake/SJTU/Adapter/gazebo_sim
+./scripts/setup_autonomy_lidars.sh
+./scripts/setup_autonomy_evaluation.sh
+MAKEFLAGS=-j2 ./scripts/build_autonomy.sh
+./scripts/build_ego_backends.sh all
+```
+
+已安装 RGL、评分环境及两个 EGO 后端时，仅修改主工程可运行 `MAKEFLAGS=-j2 ./scripts/build_autonomy.sh`。该命令只构建主工程。首次准备时还要等 `./scripts/build_ego_backends.sh all` 依次完成 EGO-Swarm 和 EGO-Planner-v2 两轮构建。
+
+EGO 的构建目录按工作空间绝对路径区分。工程搬迁后，重新运行 `./scripts/build_ego_backends.sh all` 会为新路径创建缓存，后续可增量编译。启动脚本按任务加载 `~/.cache/gazebo_ego_swarm/install` 或 `~/.cache/gazebo_ego_v2/install`，无需手动加载两个后端。详见[环境与构建说明](uav_autonomy/README.md#1-环境与构建)。
+
+**只检查传感器和定位**可单独执行下列命令。`--check` 会等待点云、PX4 里程计和 LIO 融合就绪，然后自动退出。正式飞行时请重新启动不带 `--check` 的场景。
+
+```bash
+./run_autonomy_scene.sh --world warehouse --lidar os1_64 --headless --check
+```
+
+<a id="localization"></a>
+
+## 无 GPS 定位与排查
+
+[场景脚本](scripts/autonomy_scene.py) 为每次运行生成独立的 X500 模型，移除 NavSat 传感器，并在 PX4 启动时设置 `EKF2_GPS_CTRL=0`、`EKF2_EV_CTRL=15` 和 `EKF2_HGT_REF=3`。Gazebo 真值只用于独立评分，不参与定位、建图或控制。
+
+```text
+/lidar/points + /lio/imu
+        ↓
+FAST-LIO2 → /lio/odom → 坐标与时间转换
+        ↓
+/px4_1/fmu/in/vehicle_visual_odometry
+        ↓
+PX4 EKF2 融合状态
+        ├── GanYu 控制器
+        └── PX4 状态桥 → /autonomy/odom 和 TF → 建图、规划与任务执行
+```
+
+- [uav_lio](uav_lio) 使用 [FAST-LIO2 上游滤波器和 ikd-Tree](third_party/fast_lio2/README.md)，为 Gazebo RGL 瞬时点云适配了 ROS 2 输入、固定外参和点云匹配。当前不按点序虚构逐点时间。真实扫描雷达需要单独处理时间与运动畸变。
+- 局部 `+X` 沿启动时的前方，`+Z` 向上。里程计桥将位姿和机体速度转换到 PX4 使用的坐标系，并用 DDS 时间偏移换算采样时刻。局部航向不代表地理北向。
+- `--cloud-topic` 只替换导航使用的点云。外部 PointCloud2 需提供有效 XYZ、采样时间、TF 和测量原点，无需向规划器登记雷达型号或视场角。LIO 仍使用场景原始雷达和 IMU。见[外部点云接口](docs/autonomy_interfaces.md#外部-pointcloud2)。
+
+### 运行时检查
+
+在同一 ROS 域的新终端加载环境，按需检查下列话题。
+
+```bash
+source /opt/ros/humble/setup.bash
+source install/setup.bash
+ros2 topic echo /lio/health --once
+ros2 topic echo /lio/status --once
+ros2 topic hz /lio/odom
+```
+
+| 现象 | 检查与处理 |
+|---|---|
+| 场景迟迟未就绪 | 查看 `log/autonomy_scene/latest/` 中的 `fast_lio.log`、`external.log` 和 `px4.log`。确认 `/clock`、`/lidar/points`、`/lio/imu` 在更新，`/lio/health` 进入 `ready`。 |
+| 加载环境提示 `not found: .../local_setup.bash` | 在根目录执行 `find install -xtype l -ls` 检查失效链接。若指向旧工作空间，先备份对应包的安装目录，再从当前源码重建。用 `colcon list --names-only` 确认本项目包含哪些包。 |
+| Avia 转向或靠近货架时反复观察 | `/lio/status` 提供匹配点数、残差和几何约束。树林扫描可能回扫，仓库可能转向寻找其他表面。未观测区域仍保持未知。 |
+| 定位短时中断 | LIO 超过 0.25 s 未更新时，任务制动并丢弃过期输入。本地状态仍有效、无跳变，且 2.5 s 内重新获得至少 4 个连续有效样本并恢复融合后，任务才会检查新点云并尝试继续。 |
+| 任务进入 `FAILED_HOVER` | 查看任务目录的 `result.json` 和 `events.jsonl`。定位跳变、飞行中原点重置或持续超时会中止任务，不能按成功降落计分。 |
+| 提示已有控制会话 | 检查原任务或 GanYu 键盘会话是否仍在运行或整理录包。不要同时启动多套控制器。 |
+
+### 日志与地图
+
+单次任务默认写入 `log/autonomy/<时间>_<任务>_<进程号>/`，可用 `--output` 指定新的任务目录。场景日志单独保存在 `log/autonomy_scene/<会话>/`，具体路径见该次任务的 `run.json`。
+
+| 文件 | 用途 |
+|---|---|
+| `run.json`、`configuration/` | 核对场景、软件指纹及本次参数 |
+| `events.jsonl`、`result.json` | 查看任务阶段、制动、恢复事件和最终结果 |
+| `warehouse.bt`、`patrol_points.json` | 查看仓库存图和巡检目标 |
+| `evaluation/evaluation.json` | 核对真实间距、碰撞、控制跟踪误差、航点误差与存图覆盖率 |
+| `evaluation/localization.json`、`fast_lio2.csv`、`ekf2.csv` | 查看独立评分器记录的两路定位误差与轨迹，三个文件均在 `evaluation/` 下 |
+| `bag/`、`recording_finalization.json` | 核对录包压缩及回放校验结果 |
+
+<a id="acceptance"></a>
+
+## 无 GPS 六组验收
+
+**2026-12-17 批次 `20261217_c` 按每个组合的最新尝试统计，6/6 通过。** 三款雷达各跑两项任务，初始航向均为 0°。共飞行 8 次，Avia 仓库组首次有两个巡检点超差，第二次因定位原点重置中止，第三次通过。期间改进了仓库观测逻辑，尚未用最终版本统一复跑六组，不能据此推算重复成功率。
+
+| 任务 | 雷达 | FAST-LIO2 ATE（cm） | EKF2 ATE（cm） | EKF2 1 s RPE（cm） | 最小间距（m） | 存图覆盖率 |
+|---|---|---:|---:|---:|---:|---:|
+| 树林 | MID-360 | 1.22 | 1.21 | 0.16 | 1.543 | — |
+| 树林 | Avia | 6.52 | 7.04 | 0.49 | 1.436 | — |
+| 树林 | OS1-64 | 2.60 | 7.66 | 0.15 | 1.544 | — |
+| 仓库 | MID-360 | 0.13 | 0.54 | 0.11 | 1.691 | 99.91% |
+| 仓库 | Avia | 3.23 | 3.23 | 0.89 | 1.773 | 98.74% |
+| 仓库 | OS1-64 | 0.61 | 0.70 | 0.10 | 1.940 | 97.25% |
+
+ATE 为绝对轨迹误差，RPE 为相隔 1 秒的相对位姿误差。表中两者均取三维平移误差的均方根，仅在首个重叠位姿对齐。这两项用于分析定位精度，不单独设通过阈值。
+
+[原任务评分标准](scripts/evaluation_phases.py) 要求航段最小间距 ≥ 0.65 m、跟踪 RMSE ≤ 0.15 m、每个目标的真值误差 ≤ 0.25 m，且完成任务并保持零障碍碰撞。仓库还需核实存图、覆盖率 ≥ 90% 和至少 4 个巡检点，树林需验证两类地图缓存容量固定。
+
+- **任务结果**　树林三组均完成 80 m 穿越，仓库三组均完成存图、4 点巡飞和返航。六组均降落，无障碍碰撞。最大单次跟踪 RMSE 为 6.87 cm，最大航点误差为 14.24 cm。
+- **融合证据**　PX4 ULog 中，解锁期间共 3,402 个估计器状态样本均显示外部水平位置、高度、速度和航向同时融合，GNSS 融合标志始终为零。
+- **复核资料**　[逐组记录、版本与统计口径](docs/fast_lio2.md#2026-12-17-基础验收结果)。本地批次汇总位于 `log/lio_acceptance/20261217_c/lio_summary.json`，原始录包和日志随本机工作空间保存。
+
+<details>
+<summary>展开查看六组轨迹和三维定位误差曲线</summary>
+
+![三款雷达在树林和仓库的平面轨迹及三维定位误差](docs/fast_lio2_results.png)
+
+</details>
+
+### 运行新批次
+
+先退出已有仿真和控制会话。独立评分环境由前面的准备脚本创建。运行验收的 Python 还需能导入 `pyulog`、NumPy 和 SciPy，绘图需要 Matplotlib。脚本会依次启动六个场景并自动执行飞行，建议预留充足的录包与压缩空间。上述 8 次尝试的批次目录约占 20 GB。
+
+```bash
+batch="$PWD/log/lio_acceptance/$(date +%Y%m%d_%H%M%S)"
+python3 scripts/run_lio_acceptance.py --output "$batch"
+```
+
+在同一终端按需使用下列命令。重新打开终端后，先将 `batch` 设为已有批次的路径。重试会保留前一次记录。
+
+```bash
+# 只补跑缺失的组合
+python3 scripts/run_lio_acceptance.py --output "$batch" --resume
+
+# 补跑缺失组合，并重试未通过的组合
+python3 scripts/run_lio_acceptance.py --output "$batch" --retry-failed
+
+# 仅复核已有记录并绘图，不启动飞机
+python3 scripts/run_lio_acceptance.py --output "$batch" --report-only
+python3 scripts/plot_lio_acceptance.py "$batch"
+```
+
+以批次根目录的 **`lio_summary.json`** 判定六组结果。每个组合下的 `lio_evidence.json` 记录模型、PX4 参数、融合样本和定位指标，`mission/` 保存任务产物。`verified_summary.json` 沿用通用 18 组矩阵口径。
+
+<details>
+<summary>历史验收与原定位方式（30/30）</summary>
+
+旧批次 `20261116_040954_1261551_scoring_lifecycle` 使用原 PX4 仿真定位，包含 0°、+45°、−45° 三种初始航向下的 18 组正常飞行、4 类物理故障、接口及录包检查。历史记录为 30/30，验收范围与本次无 GPS 六组不同。旧队列入口为 `./run_acceptance.sh status`，流程见[手动验收指南](docs/manual_acceptance.md)和[历史修复记录](docs/acceptance_history.md)。
+
+</details>
+
+<a id="legacy"></a>
+
+## 键盘与 A* 独立演示
+
+下面的命令使用 `run_obstacle_scene.sh` 和原有定位配置，适合手动控制、相机显示及给定航点的避障演示。运行前请关闭自主任务和对应场景。三雷达无 GPS 任务请使用上方的[快速启动](#quick-start)。
+
+### 演示环境准备
+
+在项目根目录执行以下命令。演示使用独立的编译脚本。
 
 ```bash
 ./scripts/build_planner.sh
+source install/setup.bash
 ```
+
+只运行旧版 MID-360 演示时，可通过 `./scripts/setup_mid360_sim.sh` 准备 RGL。上方三雷达安装脚本已包含此步骤。详见[可视化功能包说明](uav_sim_visualization/README.md)。
+
+### 航点规划与避障演示
+
+Walls 场景使用静态碰撞地图进行三维 A* 规划，由七次 B 样条生成轨迹，GanYu 负责跟踪。启用 `--mid360` 后可通过实时点云检测未知障碍物并重规划。
 
 两个终端分别运行：
 
@@ -86,31 +264,11 @@ RViz 用橙色显示 A* 、青色显示 B 样条、绿色显示实际飞行轨�
 障碍物只通过 Gazebo 服务生成，不写入全局地图，规划器通过 MID-360 点云发现并绕行。
 结果保存在 `log/obstacle_scene/latest/unknown_obstacles.json`。
 
-## 编译与准备
-
-在项目目录执行：
-
-```bash
-./scripts/build_planner.sh
-source install/setup.bash
-```
-
-脚本使用独立英文构建缓存，兼容 ROS Humble 消息生成器与当前中文工作空间路径。
-
-使用 MID-360 模型前，首次安装 RGL 依赖；本机已安装，重复执行会校验已有安装：
-
-```bash
-./scripts/setup_mid360_sim.sh
-```
-
-该雷达后端需要兼容的 NVIDIA RTX 显卡和驱动。详细依赖见
-[可视化功能包说明](uav_sim_visualization/README.md)。
-
 <a id="ganyu-quickstart"></a>
 
-## 启动仿真环境
+### 键盘演示的仿真环境
 
-仿真环境统一使用脚本启动。终端 1 运行相机 + MID-360 模型：
+在终端 1 启动相机与 MID-360 模型。
 
 ```bash
 ./run_obstacle_scene.sh --mid360
@@ -129,7 +287,7 @@ source install/setup.bash
 
 <a id="manual-start"></a>
 
-## 手动启动重要 ROS 节点
+### 手动启动 GanYu、键盘和 RViz2
 
 **下面每个新终端都先加载环境：**
 
@@ -142,7 +300,7 @@ source install/setup.bash
 
 <a id="ganyu-controller"></a>
 
-### 1. GanYu 控制器
+#### 1. GanYu 控制器
 
 终端 2：针对相机 + MID-360 模型启动控制节点：
 
@@ -159,7 +317,7 @@ ros2 run uav_ganyu_control ganyu_controller --ros-args \
 可在同一命令末尾追加 `-p takeoff_height:=2.0 -p keyboard_step:=0.1`，
 分别设置起飞高度（m）与单次移动步长（m）；默认值为 1.5 和 0.25。
 
-### 2. 键盘客户端
+#### 2. 键盘客户端
 
 终端 3：
 
@@ -191,7 +349,7 @@ ros2 run uav_ganyu_control ganyu_keyboard --external-gcs
 
 <a id="rviz-sensors"></a>
 
-### 3. RViz2 相机与点云显示
+#### 3. RViz2 相机与点云显示
 
 终端 4：
 
@@ -218,7 +376,7 @@ TF 节点仅用于显示，不发送飞行控制指令。修改布局可编辑
 
 <a id="ganyu-topics"></a>
 
-## 常用话题与检查
+### 键盘演示话题与检查
 
 - `/ganyu/status`：控制阶段、就绪状态、位置和目标，JSON 格式。
 - `/ganyu/control_debug`：推力、角速度、参考轨迹及反馈调试数据。
@@ -237,13 +395,13 @@ ros2 topic hz /camera/image
 ros2 topic hz /lidar/points
 ```
 
-最后一条仅用于 MID-360 场景。没有图像或点云时，先确认场景已输出 `READY`；
+在旧版演示中，最后一条仅用于带 `--mid360` 的场景。没有图像或点云时，先确认场景已输出 `READY`；
 RViz2 提示缺少 TF 时，确认显示节点、PX4 里程计和 `/clock` 正在发布。
 场景日志保存在 `log/obstacle_scene/latest/`，手动启动的 ROS 节点日志显示在各自终端。
 
 <a id="ganyu-land-policy"></a>
 
-## 退出顺序
+### 键盘演示退出顺序
 
 1. 在键盘终端按 `x` 或 `Ctrl+C`，等待落地上锁并退出键盘。
 2. 确认 `IDLE` 且未解锁后，在控制器终端按 `Ctrl+C`。
@@ -252,7 +410,12 @@ RViz2 提示缺少 TF 时，确认显示节点、PX4 里程计和 `/clock` 正�
 手动启动时，退出键盘不会自动结束另一个终端中的控制器。
 当前 GanYu 的附加自动降落条件已删除，主动降落由键盘请求；PX4 自身保护按原配置执行。
 
-更多说明：
+## 更多文档
+
+- [无 GPS 定位实现、故障处理与验收](docs/fast_lio2.md)
+- [未知环境任务及高级配置](uav_autonomy/README.md)
+- [点云、坐标系与控制接口](docs/autonomy_interfaces.md)
+- [自主任务实施记录](docs/autonomy_implementation.md)
 
 - [GanYu 输入输出、参数与验证记录](uav_ganyu_control/README.md)
 - [A* + B 样条航点规划](uav_path_planner/README.md)

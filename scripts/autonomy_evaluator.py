@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Independent Gazebo collision-mesh clearance, truth trajectory and task scoring."""
 import argparse
+import site
+# Keep Gazebo's system protobuf ahead of optional user mesh loaders (pycollada).
+site.addsitedir(site.getusersitepackages())
 import csv
 import json
 import os
@@ -22,6 +25,7 @@ from rclpy.qos import qos_profile_sensor_data
 from gz.transport13 import Node as GzNode
 from gz.msgs10.pose_v_pb2 import Pose_V
 from gz.msgs10.contacts_pb2 import Contacts
+from lio_metrics import evaluate, pose_row
 from autonomy_geometry import world_collision_mesh
 from waypoint_context import patrol_truth_errors
 from evaluation_finalization import atomic_json, protected_finalization
@@ -48,6 +52,9 @@ class Evaluator(Node):
         self.saved_map_verified = False; self.coverage_source = None
         self.resource_processes = {}; self.resource_samples = []
         self.session_process = psutil.Process(args.session_pid or os.getppid())
+        self.poses = dict(truth=[],fast_lio2=[],ekf2=[])
+        self.create_subscription(Odometry,'/lio/odom',
+            lambda m: self.poses['fast_lio2'].append(pose_row(m,self.clock)),10)
         self.gz = GzNode()
         self.gz.subscribe(Pose_V, f'/world/{args.world}/dynamic_pose/info', self.on_truth)
         if args.contacts_manifest:
@@ -102,9 +109,13 @@ class Evaluator(Node):
             p += rotation@np.array([body.position.x, body.position.y, body.position.z])
         t = message.header.stamp.sec+message.header.stamp.nsec*1e-9
         with self.lock:
-            if not self.finishing: self.latest = (t, p)
+            if not self.finishing:
+                self.latest = (t, p)
+                if not self.poses['truth'] or t>self.poses['truth'][-1][0]:
+                    self.poses['truth'].append((t,*p,q.x,q.y,q.z,q.w,t))
 
     def on_odom(self, message):
+        self.poses["ekf2"].append(pose_row(message,self.clock))
         p = message.pose.pose.position
         self.odom = np.array([p.x, p.y, p.z])
         with self.lock: latest = self.latest
@@ -237,6 +248,12 @@ class Evaluator(Node):
         result.update(flight_metrics)
         result['acceptance_pass'] = acceptance_pass(mission, result)
         atomic_json(self.args.output/'evaluation.json', result)
+        if self.poses['fast_lio2']:
+            np.savez_compressed(self.args.output/'localization.npz', **self.poses)
+            try:
+                evaluate(self.args.output)
+            except ValueError as error:
+                atomic_json(self.args.output/'localization.json',dict(error=str(error)))
 
     def coverage(self):
         # Explicit benchmark ROI: physically reachable, inflated free centers
