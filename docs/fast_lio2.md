@@ -24,7 +24,7 @@ python3 -c 'import pyulog, numpy, scipy'
 ## 定位输入与输出
 
 ```text
-RGL /lidar/points + Gazebo /lio/imu
+RGL → /lidar/input → uav_lidar_adapter → /lidar/raw + Gazebo /lio/imu
   → uav_lio /lio/odom → external_odometry.py
   → /px4_1/fmu/in/vehicle_visual_odometry → PX4 EKF2
   → PX4 融合状态 → GanYu 和状态桥 → /autonomy/odom、TF、建图与规划

@@ -11,6 +11,8 @@
 
 两项任务都支持 **Livox MID-360、前向 Livox Avia 和旋转式 64 线 Ouster OS1-64**。仓库建图和巡飞共用同一会话的定位原点。当前验证范围限于仿真，不含飞行中切换 GPS、跨重启地图重定位或实机飞行。
 
+**独立相机适配**　[RGB / RGBD 接入说明](uav_camera_adapter/README.md) 和 [外部配置模板](uav_camera_adapter/config/camera.yaml)。支持 USB3 Vision、GigE Vision、UVC、RTSP、GenTL、海康 MVS、RealSense、Orbbec 和外部 ROS 2 图像源。单独构建后使用 `./scripts/run_camera_adapter.sh --list` 枚举设备，`./scripts/run_camera_adapter.sh --view` 预览。仿真无需启动它。
+
 <a id="quick-start"></a>
 
 ## 快速启动
@@ -30,7 +32,7 @@ cd /home/ake/SJTU/Adapter/gazebo_sim
 ./run_autonomy_scene.sh --world warehouse --lidar mid360
 ```
 
-```bash
+```bashgit
 # 终端 2
 ./run_autonomy.sh --task explore --start --no-record
 ```
@@ -100,7 +102,7 @@ EGO 的构建目录按工作空间绝对路径区分。工程搬迁后，重新�
 [场景脚本](scripts/autonomy_scene.py) 为每次运行生成独立的 X500 模型，移除 NavSat 传感器，并在 PX4 启动时设置 `EKF2_GPS_CTRL=0`、`EKF2_EV_CTRL=15` 和 `EKF2_HGT_REF=3`。Gazebo 真值只用于独立评分，不参与定位、建图或控制。
 
 ```text
-/lidar/points + /lio/imu
+/lidar/raw + /lio/imu
         ↓
 FAST-LIO2 → /lio/odom → 坐标与时间转换
         ↓
@@ -111,6 +113,7 @@ PX4 EKF2 融合状态
         └── PX4 状态桥 → /autonomy/odom 和 TF → 建图、规划与任务执行
 ```
 
+- [独立雷达适配包 uav_lidar_adapter](uav_lidar_adapter/README.md) 由自主场景自动启动。Gazebo 桥接到 `/lidar/input`，适配节点向规划发布标准 XYZ 点云 `/lidar/points`，向定位转发保留全部字段的 `/lidar/raw`。升级后运行 `MAKEFLAGS=-j2 ./scripts/build_autonomy.sh` 重新构建。
 - [uav_lio](uav_lio) 使用 [FAST-LIO2 上游滤波器和 ikd-Tree](third_party/fast_lio2/README.md)，为 Gazebo RGL 瞬时点云适配了 ROS 2 输入、固定外参和点云匹配。当前不按点序虚构逐点时间。真实扫描雷达需要单独处理时间与运动畸变。
 - 局部 `+X` 沿启动时的前方，`+Z` 向上。里程计桥将位姿和机体速度转换到 PX4 使用的坐标系，并用 DDS 时间偏移换算采样时刻。局部航向不代表地理北向。
 - `--cloud-topic` 只替换导航使用的点云。外部 PointCloud2 需提供有效 XYZ、采样时间、TF 和测量原点，无需向规划器登记雷达型号或视场角。LIO 仍使用场景原始雷达和 IMU。见[外部点云接口](docs/autonomy_interfaces.md#外部-pointcloud2)。
@@ -129,7 +132,7 @@ ros2 topic hz /lio/odom
 
 | 现象 | 检查与处理 |
 |---|---|
-| 场景迟迟未就绪 | 查看 `log/autonomy_scene/latest/` 中的 `fast_lio.log`、`external.log` 和 `px4.log`。确认 `/clock`、`/lidar/points`、`/lio/imu` 在更新，`/lio/health` 进入 `ready`。 |
+| 场景迟迟未就绪 | 查看 `log/autonomy_scene/latest/` 中的 `lidar_adapter.log`、`fast_lio.log`、`external.log` 和 `px4.log`。确认 `/clock`、`/lidar/points`、`/lio/imu` 在更新，`/lio/health` 进入 `ready`。 |
 | 加载环境提示 `not found: .../local_setup.bash` | 在根目录执行 `find install -xtype l -ls` 检查失效链接。若指向旧工作空间，先备份对应包的安装目录，再从当前源码重建。用 `colcon list --names-only` 确认本项目包含哪些包。 |
 | Avia 转向或靠近货架时反复观察 | `/lio/status` 提供匹配点数、残差和几何约束。树林扫描可能回扫，仓库可能转向寻找其他表面。未观测区域仍保持未知。 |
 | 定位短时中断 | LIO 超过 0.25 s 未更新时，任务制动并丢弃过期输入。本地状态仍有效、无跳变，且 2.5 s 内重新获得至少 4 个连续有效样本并恢复融合后，任务才会检查新点云并尝试继续。 |

@@ -99,7 +99,7 @@ def main():
     (folder/'contacts.json').write_text(json.dumps(contact_topics, indent=2)+'\n')
     (folder/'source.sha256').write_text(hashlib.sha256(world.read_bytes()).hexdigest()+'  '+str(world)+'\n')
     bridges = [dict(ros_topic_name='/clock', gz_topic_name=f'/world/{args.world}/clock', ros_type_name='rosgraph_msgs/msg/Clock', gz_type_name='gz.msgs.Clock', direction='GZ_TO_ROS'),
-               dict(ros_topic_name='/lidar/points', gz_topic_name='/'+args.lidar+'/points', ros_type_name='sensor_msgs/msg/PointCloud2', gz_type_name='gz.msgs.PointCloudPacked', direction='GZ_TO_ROS')]
+               dict(ros_topic_name='/lidar/input', gz_topic_name='/'+args.lidar+'/points', ros_type_name='sensor_msgs/msg/PointCloud2', gz_type_name='gz.msgs.PointCloudPacked', direction='GZ_TO_ROS')]
     if model_tree.findall(".//sensor[@type='navsat']"):
         raise RuntimeError('NavSat still present in generated airframe')
     bridges.append(dict(ros_topic_name='/lio/imu',
@@ -136,7 +136,10 @@ def main():
         start('px4', [str(px4/'build/px4_sitl_default/bin/px4'), '-d', '-i', '1', '-w', str(folder/'px4'), str(px4/'build/px4_sitl_default/etc')], env)
         start('bridge', ['ros2', 'run', 'ros_gz_bridge', 'parameter_bridge', '--ros-args', '-p', 'config_file:='+str(folder/'bridge.yaml')])
         sim_args = ['--ros-args','-p','use_sim_time:=true']
+        start('lidar_adapter', [str(ROOT/'install/uav_lidar_adapter/lib/uav_lidar_adapter/lidar_adapter'),
+               *sim_args, '-p', 'reliable_input:=true'])
         start('fast_lio', [str(ROOT/'install/uav_lio/lib/uav_lio/fast_lio_node'), *sim_args,
+               '-r', '/lidar/points:=/lidar/raw',
                '--params-file',str(ROOT/'uav_lio/config'/(args.lidar+'.yaml')),
                '-p','translation:='+json.dumps([float(x) for x in pose])])
         start('external', ['/usr/bin/python3',str(ROOT/'uav_lio/scripts/external_odometry.py'), *sim_args])

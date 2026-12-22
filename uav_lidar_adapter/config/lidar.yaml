@@ -1,0 +1,84 @@
+# 雷达准入单 v1。每台设备复制一份，null 表示未知，不能当作 0 或已通过。
+# 示例按 MID-360S + livox_ros_driver2 填写。更换设备先核对驱动实测输出。
+version: 1
+device:                         # 设备方填写，用于追溯，不参与算法选择
+  model: "Livox MID-360S"
+  serial: null                 # 设备编号或 SN
+  firmware: null
+  driver: "livox_ros_driver2"
+  driver_version: null
+  driver_config: null          # 配置文件路径或版本，包含网络/串口和输出模式
+  provider: null               # 交付人
+
+# A. 适配器运行配置。修改后重新启动 lidar_profile。
+adapter:
+  input: /livox/lidar          # 驱动实际发布的 ROS 2 绝对话题
+  points: /lidar/points        # 规划，FLOAT32 XYZ
+  raw: /lidar/raw              # 保留所有字段，两路输出均为 Reliable
+  reliable_input: false        # false 兼容 Best Effort 和 Reliable，true 要求驱动 Reliable
+  message_type: sensor_msgs/msg/PointCloud2   # 输入约束，不会自动解码私有消息
+  xyz_unit: m                  # 输入约束，不会自动换算单位
+
+# 静态 TF 仅由 YAML 启动入口发布，不影响仿真。每条边只允许一个发布者。
+static_tf:
+  base: auto                   # auto 填齐 base_T_origin 自动发布；publish 强制要求；external 由其他节点发布
+  imu: external                # auto / publish 使用 imu_T_origin 的逆，发布雷达原点 → IMU
+
+# /lidar/health，按点云到达时间检查。以下是可修改的初始阈值。
+health:
+  timeout_s: 1.0               # 首帧等待及断流超时，应大于正常帧间隔
+  min_hz: null                 # null 取 cloud.rate_hz 的 80%，两者均空或填写 0 则不判低频
+  min_valid_ratio: 0.0         # 0～1，0 仅要求至少一个有效点
+  max_age_s: 0.0               # 0 关闭与系统时钟的偏差检查，仅同一时基才设为正数
+
+cloud:                         # A. 驱动方实测，XYZ 为单个 FLOAT32 或 FLOAT64
+  frame_id: null               # 填后严格匹配 header.frame_id，错误帧丢弃
+  axes: null                   # 如 x前 y左 z上，按实测填写
+  stamp_reference: null        # 首点、末点、帧中心或瞬时快照
+  clock: null                  # 如 ROS 系统时钟、设备时钟、仿真 /clock
+  rate_hz: null                # 实测帧率
+  offered_qos: null            # best_effort 或 reliable
+  extra_fields: []             # 可选，如 [intensity, ring, offset_time]
+
+navigation:                    # B. 安装及系统集成方提供
+  origin_frame: null           # 真实发射原点，启用 TF 发布时必填
+  base_frame: base_link
+  odom_frame: odom
+  base_T_origin:              # p_base = R * p_origin + t
+    translation_m: null        # [x, y, z]，米
+    quaternion_xyzw: null      # [qx, qy, qz, qw]，单位四元数
+  calibration_ref: null        # 标定文件或报告
+  tf_provider: null            # 谁提供采样时刻的 TF
+  odometry_topic: /autonomy/odom
+  sync_method: null            # 实际同步方法
+  measured_offset_ms: null     # 雷达时间减状态时间，毫秒，注明测法
+
+localization:                  # C. 申请 LIO 评估时填写，不启用真实扫描定位
+  scan_mode: null              # instantaneous 或 rolling
+  point_time:
+    field: null                # 逐点时间字段，缺失时保留 null
+    datatype: null
+    unit: null                 # s / ms / us / ns
+    reference: null            # 绝对时间或相对哪个时刻，含符号方向
+  imu:
+    topic: null                # sensor_msgs/msg/Imu
+    frame_id: null
+    rate_hz: null
+    units: null                # 角速度 rad/s，加速度 m/s²，注明重力处理
+    clock: null
+    sync_method: null
+    lidar_minus_imu_ms: null
+    imu_T_origin:              # p_imu = R * p_origin + t
+      translation_m: null
+      quaternion_xyzw: null
+    calibration_ref: null
+
+evidence:                      # 验收方回填，可用相对路径
+  bag: null                    # 原始输入、两路输出，按需加 TF、里程计、IMU
+  report: null                 # 静态距离/方向、频率、时差、异常和结论
+  revision: null               # 软件版本
+  reviewer: null
+  date: null                   # "YYYY-MM-DD"
+  cloud_result: pending        # pending / pass / fail / not_requested
+  navigation_result: not_requested
+  localization_result: not_requested

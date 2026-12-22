@@ -37,14 +37,15 @@ def active_scene(path):
 def fingerprint(backend):
     digest = hashlib.sha256()
     paths = []
-    for name in ('uav_lio', 'third_party/fast_lio2', 'uav_autonomy', 'uav_common_msg', 'uav_ganyu_control', 'third_party/ego_bridge',
+    for name in ('uav_lidar_adapter', 'uav_lio', 'third_party/fast_lio2', 'uav_autonomy', 'uav_common_msg', 'uav_ganyu_control', 'third_party/ego_bridge',
                  'third_party/ego_'+backend, 'scripts'):
         for path in (ROOT/name).rglob('*'):
             if path.is_file() and path.suffix in ('.py', '.cpp', '.hpp', '.h', '.xml', '.yaml', '.txt', '.sh'):
                 if '__pycache__' not in path.parts: paths.append(path)
     for path in sorted(paths):
         digest.update(str(path.relative_to(ROOT)).encode()); digest.update(b'\0'); digest.update(path.read_bytes())
-    binaries = [ROOT/'install/uav_lio/lib/uav_lio/fast_lio_node',
+    binaries = [ROOT/'install/uav_lidar_adapter/lib/uav_lidar_adapter/lidar_adapter',
+                ROOT/'install/uav_lio/lib/uav_lio/fast_lio_node',
                 ROOT/'install/uav_autonomy/lib/uav_autonomy/autonomy_node',
                 ROOT/'install/uav_ganyu_control/lib/uav_ganyu_control/ganyu_controller',
                 Path.home()/f'.cache/gazebo_ego_{backend}/install/ego_planner/lib/ego_planner/ego_planner_node',

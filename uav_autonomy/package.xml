@@ -4,6 +4,7 @@
   <description>Unknown-environment tasks, model-independent lidar and GanYu integration.</description>
   <maintainer email="ake@example.com">ake</maintainer><license>BSD-3-Clause</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>uav_lidar_adapter</depend>
   <depend>rclcpp</depend><depend>rclpy</depend><depend>sensor_msgs</depend>
   <depend>geometry_msgs</depend><depend>nav_msgs</depend><depend>std_msgs</depend>
   <depend>tf2_ros</depend><depend>tf2_eigen</depend><depend>px4_msgs</depend>

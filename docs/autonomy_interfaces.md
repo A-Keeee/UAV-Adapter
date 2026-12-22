@@ -4,7 +4,7 @@
 
 ## 无 GPS 仿真定位
 
-场景端启动 [FAST-LIO2 与外部里程计桥](fast_lio2.md)，输入 `/lidar/points` 和 `/lio/imu`。原始 `/lio/odom` 的位置与姿态在本次启动的局部坐标系，速度在机体 FLU。经 `/px4_1/fmu/in/vehicle_visual_odometry` 融合后，PX4 状态桥提供唯一的导航里程计和动态 TF。GanYu 读取同一 EKF2 的 PX4 状态。任务按 `/lio/health` 门控，`/lio/status` 提供点云匹配诊断。外部导航点云不能替换场景的 LIO 传感器。
+场景端启动 [FAST-LIO2 与外部里程计桥](fast_lio2.md)，输入 [雷达适配包](../uav_lidar_adapter/README.md) 转发的 `/lidar/raw` 和 `/lio/imu`。原始 `/lio/odom` 的位置与姿态在本次启动的局部坐标系，速度在机体 FLU。经 `/px4_1/fmu/in/vehicle_visual_odometry` 融合后，PX4 状态桥提供唯一的导航里程计和动态 TF。GanYu 读取同一 EKF2 的 PX4 状态。任务按 `/lio/health` 门控，`/lio/status` 提供点云匹配诊断。外部导航点云不能替换场景的 LIO 传感器。
 
 ## 外部 PointCloud2
 
@@ -19,7 +19,7 @@
 
 不需要雷达型号、FOV、盲区、量程、线数、`intensity`、`ring` 或逐点时间。支持字段重排、偏移、FLOAT32／FLOAT64、大小端、组织化点云及行填充。NaN／Inf 被过滤；机体回波按机体几何过滤；点数过多时空间降采样，保留真实端点，不截取消息前缀。
 
-解析器有计算资源限制：单帧不超过 4,000,000 点、数据不超过 256 MiB，布局越界和超限整帧拒绝。这是软件预算，不是硬件量程或 FOV。具体检查见 [cloud.hpp](../uav_autonomy/include/uav_autonomy/cloud.hpp)。
+解析器有计算资源限制：单帧不超过 4,000,000 点、数据不超过 256 MiB，布局越界和超限整帧拒绝。这是软件预算，不是硬件量程或 FOV。具体检查见 [cloud.hpp](../uav_lidar_adapter/include/uav_lidar_adapter/cloud.hpp)。
 
 如果驱动已把 XYZ 转换到 `odom`、`map` 或其他世界坐标，必须另给实际原点：
 

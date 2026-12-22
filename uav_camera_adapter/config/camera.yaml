@@ -1,0 +1,270 @@
+# 每次只使用一个配置。修改后重启 camera_profile，不需要重新编译。
+version: 1
+active: auto               # auto、industrial、uvc、network、gentl、hik、d435i、gemini335
+start_driver: true         # 外部已运行的 ROS 图像源改为 false，并选择对应外部配置
+auto_rgbd: true           # auto 启动时识别唯一 D435i 或 Gemini 335/335L
+reconnect: true            # 驱动异常退出后重试
+output: /uav/camera       # 统一输出前缀，避免与厂家话题冲突
+reliable_input: false     # false 兼容 Best Effort 和 Reliable
+health:
+  timeout_s: 1.0
+  min_fps: 5.0            # 按实际输出帧/对统计，0 关闭低频告警
+  max_age_s: 0.0          # 仅主机与传感器同一时基时设为正数
+  min_depth_ratio: 0.05   # 有限有效深度占比，低于此值告警
+profiles:
+  hik:
+    mode: rgb
+    driver: hikrobot       # 外部其他厂商改为 external，并保持 start_driver: false
+    parameters:            # 参数名对应 ../hikrobot_camera/config/camera.yaml
+      serial_number: ""
+      frame_rate: 80.0
+      adc_bits: 8
+      bayer_conversion: opencv
+      exposure_auto: "Off" # "Off" / "Once" / "Continuous"，Off 要带引号
+      exposure_time_us: 5000.0
+      gain_auto: "Continuous"
+      gain_db: 0.0
+      white_balance_auto: "Continuous"
+    color:
+      topic: /camera/image_raw
+      frame: hikrobot_camera_raw_optical_frame
+      size: [1440, 1080]   # [宽, 高]，设 null 接受实际尺寸
+      info_topic: null     # 有 CameraInfo 时填写话题；与 k 二选一
+      k: null              # 行优先 [fx,0,cx, 0,fy,cy, 0,0,1]；未知时不伪造
+      model: plumb_bob     # plumb_bob / rational_polynomial / equidistant
+      d: null              # 畸变系数，填 k 时必须提供，已校正图可明确填全零
+      r: null              # 可选 3×3 校正矩阵，默认单位阵
+      p: null              # 可选 3×4 投影矩阵，默认 [K|0]
+    mount:                 # 安装外参，p_parent = R * p_child + t
+      mode: auto           # auto 两项为空跳过 / publish 必填 / external 外部发布
+      parent: base_link
+      child: hikrobot_camera_raw_optical_frame
+      translation_m: null  # [x,y,z]，米
+      quaternion_xyzw: null
+  d435i:
+    mode: rgbd
+    driver: realsense
+    parameters:            # realsense2_camera 参数，曝光和增益使用驱动原生单位
+      serial_no: ""        # 可留空，多台时按 ROS 驱动约定用 "_序列号"
+      rgb_camera.color_profile: "640,480,30"
+      depth_module.depth_profile: "640,480,30"
+      rgb_camera.enable_auto_exposure: true
+      rgb_camera.exposure: null   # 关闭自动曝光后填硬件支持的值
+      rgb_camera.gain: null
+      rgb_camera.enable_auto_white_balance: true
+      rgb_camera.white_balance: null
+      depth_module.enable_auto_exposure: true
+      depth_module.exposure: null
+      depth_module.gain: null
+    color:
+      topic: /camera/camera/color/image_raw
+      frame: camera_color_optical_frame
+      size: null
+      info_topic: /camera/camera/color/camera_info
+      k: null
+      model: plumb_bob
+      d: null
+    depth:
+      topic: /camera/camera/aligned_depth_to_color/image_raw
+      frame: camera_color_optical_frame
+      size: null
+      info_topic: null     # 已对齐时复用彩色内参；未对齐时提供深度独立内参或话题
+      k: null
+      model: plumb_bob
+      d: null
+      aligned: true        # 由驱动对齐；本包不做重投影
+      scale_m: 0.001       # 16UC1 每个单位对应的米数；32FC1 输入固定为米
+      min_m: 0.1
+      max_m: 10.0
+    sync_ms: 20.0          # 最大配对时间差，输出保留各自原始时间戳
+    queue_size: 5
+    mount:                 # RealSense 默认自带 camera_link 到各光学坐标系的 TF
+      mode: auto
+      parent: base_link
+      child: camera_link
+      translation_m: null
+      quaternion_xyzw: null
+    color_T_depth:         # 未对齐且厂家没有发布内部 TF 时才启用
+      mode: external
+      parent: camera_color_optical_frame
+      child: camera_depth_optical_frame
+      translation_m: null
+      quaternion_xyzw: null
+
+  # 自动选择唯一的 USB3 Vision / GigE Vision / UVC 摄像头。多台时用 serial 或 device。
+  auto:
+    mode: rgb
+    driver: auto
+    parameters:
+      serial: null
+      device: null
+      async_usb: true
+      model_features: &preview_settings   # 只为已验证的型号设置预览参数
+        MV-CB016-10UC-S:
+          TriggerMode: "Off"
+          ExposureAuto: "Off"
+          ExposureTime: 30000.0
+          GainAuto: Continuous
+          AcquisitionFrameRateEnable: true
+          AcquisitionFrameRate: 30.0
+      features: {}           # 显式参数优先，其他型号默认保留原曝光与帧率
+    color:
+      topic: /uav/capture/image_raw
+      frame: camera_optical_frame
+      size: null
+      info_topic: null
+      k: null
+      model: plumb_bob
+      d: null
+      r: null
+      p: null
+    mount:
+      mode: auto
+      parent: base_link
+      child: camera_optical_frame
+      translation_m: null
+      quaternion_xyzw: null
+
+  industrial:
+    mode: rgb
+    driver: aravis          # USB3 Vision / GigE Vision，不依赖 MVS
+    parameters:
+      serial: null          # 多台时填写字符串，或用 device 指定 --list 返回的 id
+      device: null
+      async_usb: true
+      formats: [BayerRG8, BayerGR8, BayerBG8, BayerGB8, BGR8, RGB8, BGR8Packed, RGB8Packed, Mono8]
+      features:             # 按设备实际能力填写，可删除不支持的项
+        TriggerMode: "Off"
+        ExposureAuto: "Off"
+        ExposureTime: 5000.0
+        GainAuto: Continuous
+        AcquisitionFrameRateEnable: true
+        AcquisitionFrameRate: 80.0
+    color:
+      topic: /uav/capture/image_raw
+      frame: camera_optical_frame
+      size: null
+      info_topic: null
+      k: null
+      model: plumb_bob
+      d: null
+      r: null
+      p: null
+    mount:
+      mode: auto
+      parent: base_link
+      child: camera_optical_frame
+      translation_m: null
+      quaternion_xyzw: null
+
+  uvc:
+    mode: rgb
+    driver: v4l2
+    parameters:
+      serial: null
+      device: null           # 如 /dev/v4l/by-id/...，优先使用稳定设备路径
+      fourcc: MJPG           # 可改为 YUYV 或 null，OpenCV 负责解码
+      width: 640
+      height: 480
+      fps: 30
+      controls: {}           # 按 --list 显示的控件名设置原生数值
+    color:
+      topic: /uav/capture/image_raw
+      frame: camera_optical_frame
+      size: null
+      info_topic: null
+      k: null
+      model: plumb_bob
+      d: null
+      r: null
+      p: null
+    mount:
+      mode: auto
+      parent: base_link
+      child: camera_optical_frame
+      translation_m: null
+      quaternion_xyzw: null
+
+  network:
+    mode: rgb
+    driver: rtsp
+    parameters:
+      url_env: UAV_CAMERA_RTSP_URL
+    color:
+      topic: /uav/capture/image_raw
+      frame: camera_optical_frame
+      size: null
+      info_topic: null
+      k: null
+      model: plumb_bob
+      d: null
+      r: null
+      p: null
+    mount:
+      mode: auto
+      parent: base_link
+      child: camera_optical_frame
+      translation_m: null
+      quaternion_xyzw: null
+
+  gentl:
+    mode: rgb
+    driver: gentl
+    parameters:
+      cti: /opt/MVS/lib/64/MvProducerU3V.cti
+      serial: null
+      formats: [BayerRG8, BayerGR8, BayerBG8, BayerGB8, BGR8, RGB8, Mono8]
+      model_features: *preview_settings
+      features: {}
+    color:
+      topic: /uav/capture/image_raw
+      frame: camera_optical_frame
+      size: null
+      info_topic: null
+      k: null
+      model: plumb_bob
+      d: null
+      r: null
+      p: null
+    mount:
+      mode: auto
+      parent: base_link
+      child: camera_optical_frame
+      translation_m: null
+      quaternion_xyzw: null
+
+  gemini335:
+    mode: rgbd
+    driver: orbbec
+    parameters:
+      camera_name: camera
+      serial_number: null
+      depth_registration: true
+      enable_frame_sync: true
+      enable_color_auto_exposure: true
+      color_exposure: null
+      color_gain: null
+      enable_color_auto_white_balance: true
+      enable_color: true
+      enable_depth: true
+    color:
+      topic: /camera/color/image_raw
+      frame: camera_color_optical_frame
+      size: null
+      info_topic: /camera/color/camera_info
+    depth:
+      topic: /camera/depth/image_raw
+      frame: camera_color_optical_frame
+      size: null
+      aligned: true
+      scale_m: 0.001
+      min_m: 0.1
+      max_m: 10.0
+    sync_ms: 20.0
+    queue_size: 5
+    mount:
+      mode: auto
+      parent: base_link
+      child: camera_link
+      translation_m: null
+      quaternion_xyzw: null
